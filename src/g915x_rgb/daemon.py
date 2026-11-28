@@ -27,6 +27,7 @@ from .animation import ANIMATIONS, AnimationConfig
 from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
 from .config import get_last_profile, get_options, set_last_profile, set_option
+from .gkey_actions import get_profile_switch_target, load_gkey_actions
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
 from .logging_setup import configure as configure_logging
@@ -89,6 +90,7 @@ class Controller:
         self.on_switched = lambda name, reason: None
 
         self._profiles: list[Profile] = []
+        self._gkey_actions: dict[int, dict] = {}
         self._current: Profile | None = None    # last applied, saved profile
         self._shown: Profile | None = None      # what is on the keyboard now
         self._generation = 0
@@ -107,9 +109,16 @@ class Controller:
     def reload_profiles(self) -> list[dict]:
         result = load_all_profiles_with_errors()
         self._profiles = result.profiles
+        self._gkey_actions = load_gkey_actions()
         for path, msg in result.errors:
             logger.warning("could not load profile %s: %s", path, msg)
+        self._configure_reactive()
         return [{"path": str(p), "error": m} for p, m in result.errors]
+
+    def reload_gkey_actions(self) -> None:
+        """Reload shared G-key actions from disk."""
+        self._gkey_actions = load_gkey_actions()
+        self._configure_reactive()
 
     def find_profile(self, name: str) -> Profile | None:
         for p in self._profiles:
@@ -204,7 +213,7 @@ class Controller:
         elif not present and self._kb.is_connected:
             logger.info("keyboard disconnected")
             self.disconnect()
-        if self._kb.is_connected and self._reactive and not (
+        if self._kb.is_connected and self._needs_key_reader() and not (
                 self._reader and self._reader.is_alive()):
             self._start_reader()
         return True
@@ -333,22 +342,27 @@ class Controller:
     def _set_idle(self, idle: bool) -> None:
         self._idle = idle
 
-    # ---------- typing effects ----------
+    # ---------- typing effects and G keys ----------
+    def _needs_key_reader(self) -> bool:
+        """Key presses are needed for a typing effect or any G-key action."""
+        return self._shown is not None and bool(self._shown.reactive.effect
+                                                 or self._gkey_actions)
+
     def _configure_reactive(self) -> None:
         cfg = self._shown.reactive if self._shown else None
         if cfg is None or not cfg.effect:
             self._reactive = None
             self._renderer.set_reactive_source(None)
-            self._stop_reader()
-            return
-        if self._reactive is None:
+        elif self._reactive is None:
             self._reactive = ReactiveOverlay(cfg.effect, cfg.color, cfg.intensity)
             self._renderer.set_reactive_source(self._reactive)
         else:
             self._reactive.effect = cfg.effect
             self._reactive.color = cfg.color
             self._reactive.intensity = cfg.intensity
-        if self._kb.is_connected and not (self._reader and self._reader.is_alive()):
+        if not (self._needs_key_reader() and self._kb.is_connected):
+            self._stop_reader()
+        elif not (self._reader and self._reader.is_alive()):
             self._start_reader()
 
     def _start_reader(self) -> None:
@@ -374,6 +388,16 @@ class Controller:
         overlay = self._reactive
         if overlay is not None:
             overlay.trigger(address)
+        if address in self._gkey_actions:
+            self._defer(self._run_gkey_action, address)
+
+    def _run_gkey_action(self, address: int) -> None:
+        """Run a G key's action on the main loop; G keys do nothing while previewing."""
+        if self._previewing:
+            return
+        target = get_profile_switch_target(self._gkey_actions, address)
+        if target is not None:
+            self.set_profile(target, reason="gkey")
 
     # ---------- application rules ----------
     def reload_rules(self) -> None:
@@ -470,6 +494,10 @@ class Service(dbus.service.Object):
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="s")
     def ReloadProfiles(self):
         return json.dumps(self._c.reload_profiles())
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
+    def ReloadGKeyActions(self):
+        self._c.reload_gkey_actions()
 
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
     def ReloadRules(self):

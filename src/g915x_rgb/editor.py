@@ -15,6 +15,12 @@ from .animation import ANIMATIONS, _lerp, _scale_frame
 from .auto_switch import AutoSwitchRules, Rule
 from .config import get_last_profile, get_options
 from .daemon_proxy import DaemonProxy
+from .gkey_actions import (
+    GKEY_ADDRESSES,
+    load_gkey_actions,
+    rename_profile_target,
+    save_gkey_actions,
+)
 from .keyboard_layout import (
     ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, LAYOUT_HEIGHT, LAYOUT_WIDTH,
 )
@@ -118,6 +124,7 @@ class Editor(QObject):
         self._daemon.windowPicked.connect(self.windowPicked)
         self._daemon.start()
 
+        self._gkey_actions: dict[int, dict] = {}
         self._load_profiles()
         self._query_login()
 
@@ -129,6 +136,7 @@ class Editor(QObject):
             profile = create_default_profile()
             profile.save()
             self._profiles = [profile]
+        self._gkey_actions = load_gkey_actions()
         for p in self._profiles:
             self._saved[id(p)] = p.to_dict()
         last = get_last_profile()
@@ -137,6 +145,16 @@ class Editor(QObject):
             names = ", ".join(path.name for path, _ in result.errors)
             QTimer.singleShot(0, lambda: self.message.emit(f"Could not read: {names}"))
         self._refresh()
+
+    def _save_gkey_actions(self) -> bool:
+        try:
+            save_gkey_actions(self._gkey_actions)
+        except OSError as e:
+            self.message.emit(f"Could not save G-key actions: {e}")
+            return False
+
+        self._daemon.reload_gkey_actions()
+        return True
 
     @property
     def _p(self) -> Profile:
@@ -194,17 +212,26 @@ class Editor(QObject):
         old = (self._saved.get(id(p)) or {}).get("name")
         try:
             p.save()
-            if old and old != p.name and (self._rules.fallback == old
-                                          or any(r.profile == old for r in self._rules.rules)):
+        except OSError as e:
+            self.message.emit(f"Could not save: {e.strerror or e}")
+            return False
+
+        if old and old != p.name:
+            if rename_profile_target(self._gkey_actions, old, p.name):
+                self._save_gkey_actions()
+
+            if (self._rules.fallback == old
+                    or any(r.profile == old for r in self._rules.rules)):
                 for r in self._rules.rules:
                     if r.profile == old:
                         r.profile = p.name
                 if self._rules.fallback == old:
                     self._rules.fallback = p.name
-                self._store_rules()
-        except OSError as e:
-            self.message.emit(f"Could not save: {e.strerror or e}")
-            return False
+                try:
+                    self._store_rules()
+                except OSError as e:
+                    self.message.emit(f"Could not save: {e.strerror or e}")
+
         self._saved[id(p)] = p.to_dict()
         self._push.stop()
         self._daemon.apply(p.name)
@@ -370,6 +397,47 @@ class Editor(QObject):
         setattr(target, field, value)
         self._edited()
 
+    @Slot(int, str, str)
+    def setGKeyAction(self, address: int, action_type: str, target: str) -> None:
+        """Assign a G key's action and save it at once; it is not part of undo."""
+        if address not in GKEY_ADDRESSES:
+            return
+
+        if action_type == "":
+            action = None
+        elif action_type == "switch_profile":
+            target = target.strip()
+            if not target or target not in {p.name for p in self._profiles}:
+                return
+            action = {"type": action_type, "target": target}
+        else:
+            return
+
+        if self._gkey_actions.get(address) == action:
+            return
+
+        previous = self._gkey_actions.get(address)
+
+        if action is None:
+            self._gkey_actions.pop(address, None)
+        else:
+            self._gkey_actions[address] = action
+
+        if not self._save_gkey_actions():
+            if previous is None:
+                self._gkey_actions.pop(address, None)
+            else:
+                self._gkey_actions[address] = previous
+            return
+
+        self._refresh()
+
+    @Slot()
+    def openShortcutSettings(self) -> None:
+        """Open KDE's shortcut settings, where G keys can run commands."""
+        if not QProcess.startDetached("systemsettings", ["kcm_keys"])[0]:
+            self.message.emit("Could not open KDE's shortcut settings")
+
     @Slot(str)
     def setPage(self, page: str) -> None:
         self._page = page
@@ -416,7 +484,7 @@ class Editor(QObject):
 
     def _on_switched(self, name: str, reason: str) -> None:
         # Follow automatic switches, but never away from unsaved work.
-        if reason.startswith("window:") and not self._is_dirty(self._p):
+        if (reason.startswith("window:") or reason == "gkey") and not self._is_dirty(self._p):
             for i, p in enumerate(self._profiles):
                 if p.name == name and i != self._index:
                     self._index = i
@@ -524,6 +592,15 @@ class Editor(QObject):
             "ambient": anim(p.ambient), "startup": anim(p.startup),
             "reactive": {"effect": p.reactive.effect, "color": _css(p.reactive.color),
                          "intensity": p.reactive.intensity},
+            "gkeys": [
+                {
+                    "address": address,
+                    "name": KEY_BY_ADDRESS[address].name,
+                    "type": self._gkey_actions.get(address, {}).get("type", ""),
+                    "target": self._gkey_actions.get(address, {}).get("target", ""),
+                }
+                for address in GKEY_ADDRESSES
+            ],
             "groups": [{"id": g, "label": label, "count": len(KEY_GROUPS[g]),
                         "color": _css(p.group_colors.get(g, BLACK))}
                        for g, label in GROUP_LABELS.items()],
