@@ -97,6 +97,8 @@ class Controller:
         self._previewing = False
         self._settling = False
         self._locked = False
+        self._dark = False                      # locked, and set to turn off
+        self._lock_shown: Profile | None = None  # the lock profile, while shown
         self._idle = False
         self._reactive: ReactiveOverlay | None = None
         self._reader: KeyEventReader | None = None
@@ -166,6 +168,8 @@ class Controller:
             self._apply_rules()
 
     def _show(self, profile: Profile, *, transition: str = "", startup: bool = False) -> None:
+        if self._lock_shown is not None and profile is not self._lock_shown:
+            return      # the lock profile stays until unlock, which shows the current one
         self._generation += 1
         generation = self._generation
         previous, self._shown = self._shown, profile
@@ -279,7 +283,7 @@ class Controller:
 
     # ---------- final pass over every frame (renderer thread) ----------
     def _post_process(self, frame: dict) -> dict:
-        if self._locked and self.options["off_when_locked"]:
+        if self._dark:
             return BLACK_FRAME
         low = 0 <= self.status.battery_percent <= LOW_BATTERY
         if self.options["battery_gkeys"] and low and not self.status.battery_charging:
@@ -289,8 +293,23 @@ class Controller:
         return frame
 
     def set_locked(self, locked: bool) -> None:
+        """Turn off, keep the lighting or show the lock profile, as the options say."""
         self._locked = bool(locked)
-        if not locked:
+        action = self.options["lock_action"]
+        lock_profile = None
+        if self._locked and action == "profile":
+            lock_profile = self.find_profile(self.options["lock_profile"])
+        # A lock profile that no longer exists turns the lighting off instead.
+        self._dark = self._locked and (
+            action == "off" or (action == "profile" and lock_profile is None))
+        if lock_profile is not None:
+            self._lock_shown = lock_profile
+            self._show(lock_profile)
+        elif self._lock_shown is not None:
+            self._lock_shown = None
+            if self._current is not None:
+                self._show(self._current)
+        if not self._locked:
             self._renderer.invalidate()
 
     def resumed(self) -> None:
@@ -349,7 +368,8 @@ class Controller:
                                                  or self._gkey_actions)
 
     def _configure_reactive(self) -> None:
-        cfg = self._shown.reactive if self._shown else None
+        # No typing effect on the lock screen: it would show the password's keys.
+        cfg = self._shown.reactive if self._shown and self._lock_shown is None else None
         if cfg is None or not cfg.effect:
             self._reactive = None
             self._renderer.set_reactive_source(None)
@@ -392,8 +412,8 @@ class Controller:
             self._defer(self._run_gkey_action, address)
 
     def _run_gkey_action(self, address: int) -> None:
-        """Run a G key's action on the main loop; G keys do nothing while previewing."""
-        if self._previewing:
+        """Run a G key's action on the main loop; not while previewing or locked."""
+        if self._previewing or self._locked:
             return
         target = get_profile_switch_target(self._gkey_actions, address)
         if target is not None:

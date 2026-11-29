@@ -12,10 +12,12 @@ CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") 
 CONFIG_PATH = CONFIG_DIR / "config.json"
 
 DEFAULT_OPTIONS: dict[str, Any] = {
-    "off_when_locked": True,
+    "lock_action": "off",       # "off", "keep" or "profile"
+    "lock_profile": "",         # shown while locked when lock_action is "profile"
     "idle_minutes": 0,          # 0 = never dim
     "battery_gkeys": False,
 }
+OPTION_CHOICES: dict[str, tuple] = {"lock_action": ("off", "keep", "profile")}
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -52,15 +54,22 @@ def set_last_profile(profile_name: str) -> None:
         _update(last_profile=profile_name)
 
 
+def _valid_option(name: str, value: Any) -> bool:
+    return (type(value) is type(DEFAULT_OPTIONS[name])
+            and value in OPTION_CHOICES.get(name, (value,)))
+
+
 def get_options() -> dict[str, Any]:
     saved = load_config().get("options")
     saved = saved if isinstance(saved, dict) else {}
-    return {k: saved[k] if type(saved.get(k)) is type(v) else v
+    if "lock_action" not in saved and saved.get("off_when_locked") is False:
+        saved = {**saved, "lock_action": "keep"}   # saved before lock_action existed
+    return {k: saved[k] if _valid_option(k, saved.get(k)) else v
             for k, v in DEFAULT_OPTIONS.items()}
 
 
 def set_option(name: str, value: Any) -> bool:
-    if name not in DEFAULT_OPTIONS or type(value) is not type(DEFAULT_OPTIONS[name]):
+    if name not in DEFAULT_OPTIONS or not _valid_option(name, value):
         return False
     _update(options={**get_options(), name: value})
     return True

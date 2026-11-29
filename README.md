@@ -10,7 +10,7 @@ No existing Linux tool (OpenRGB, g810-led, libratbag) supports the G915 X. This 
 - 18 background effects, also usable once at login
 - Optional typing effects: Glow, Ripple, Starburst and Heat
 - Profiles that switch with the active application (KDE Plasma)
-- Turns off when the screen locks; can dim when idle
+- Turns off or shows a chosen profile when the screen locks; can dim when idle
 - A Kirigami interface that follows your Plasma theme
 
 ## Installing (Arch Linux)
