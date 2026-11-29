@@ -232,6 +232,9 @@ class Editor(QObject):
                 except OSError as e:
                     self.message.emit(f"Could not save: {e.strerror or e}")
 
+            if self._options["lock_profile"] == old:
+                self.setOption("lock_profile", p.name)
+
         self._saved[id(p)] = p.to_dict()
         self._push.stop()
         self._daemon.apply(p.name)

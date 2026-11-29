@@ -109,6 +109,14 @@ def test_options_reject_unknown_names_and_types(home):
     assert config.set_option("idle_minutes", 5)
     config.set_last_profile("x")
     assert config.get_options()["idle_minutes"] == 5
+    assert not config.set_option("lock_action", "sometimes")
+
+
+def test_lock_option_carries_over_from_the_checkbox(home):
+    config.write_json(config.CONFIG_PATH, {"options": {"off_when_locked": False}})
+    assert config.get_options()["lock_action"] == "keep"
+    config.write_json(config.CONFIG_PATH, {"options": {"off_when_locked": True}})
+    assert config.get_options()["lock_action"] == "off"
 
 
 @pytest.fixture
@@ -234,6 +242,54 @@ def test_lock_turns_off_and_unlock_restores(ctl):
     assert all_lit(kb, (0, 0, 0))
     c.set_locked(False)
     assert all_lit(kb, (255, 0, 0))
+
+
+def test_lock_can_keep_the_lighting(ctl):
+    c, kb = ctl
+    c.set_option("lock_action", "keep")
+    c.set_locked(True)
+    assert all_lit(kb, (255, 0, 0))
+
+
+def test_lock_profile_shows_until_unlock(ctl):
+    c, kb = ctl
+    c.set_option("lock_action", "profile")
+    c.set_option("lock_profile", "Blue")
+    c.set_locked(True)
+    assert all_lit(kb, (0, 0, 255))
+    assert c.status.current_profile == "Red"
+    c.set_locked(False)
+    assert all_lit(kb, (255, 0, 0))
+
+
+def test_switches_while_locked_wait_for_unlock(ctl):
+    c, kb = ctl
+    solid("Green", (0, 255, 0)).save()
+    c.reload_profiles()
+    c.set_option("lock_action", "profile")
+    c.set_option("lock_profile", "Blue")
+    c.set_locked(True)
+    c.set_profile("Green")
+    assert all_lit(kb, (0, 0, 255))
+    c.set_locked(False)
+    assert all_lit(kb, (0, 255, 0))
+
+
+def test_missing_lock_profile_turns_off(ctl):
+    c, kb = ctl
+    c.set_option("lock_action", "profile")
+    c.set_option("lock_profile", "Gone")
+    c.set_locked(True)
+    assert all_lit(kb, (0, 0, 0))
+
+
+def test_gkeys_do_nothing_while_locked(ctl):
+    c, _ = ctl
+    g1 = KEY_GROUPS["gkeys"][0].address
+    c._gkey_actions[g1] = {"type": "switch_profile", "target": "Blue"}
+    c.set_locked(True)
+    c._key_pressed(g1)
+    assert c.status.current_profile == "Red"
 
 
 def test_idle_dims(ctl):

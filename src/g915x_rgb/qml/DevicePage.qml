@@ -9,6 +9,7 @@ Kirigami.FormLayout {
     readonly property var status: editor.status
     readonly property bool hasBattery: (status.battery_percent ?? -1) >= 0
     readonly property var minutes: [0, 1, 5, 15, 30]
+    readonly property var lockActions: ["off", "keep", "profile"]
 
     Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: qsTr("Keyboard") }
     QQC2.Label {
@@ -30,10 +31,21 @@ Kirigami.FormLayout {
         checked: root.editor.login
         onToggled: root.editor.setLogin(checked)
     }
-    QQC2.CheckBox {
-        text: qsTr("Turn off when the screen locks")
-        checked: root.editor.options.off_when_locked
-        onToggled: root.editor.setOption("off_when_locked", checked)
+    QQC2.ComboBox {
+        id: lockAction
+        Kirigami.FormData.label: qsTr("When the screen locks:")
+        model: [qsTr("Turn off the lighting"), qsTr("Keep the lighting"), qsTr("Show a profile")]
+        currentIndex: root.lockActions.indexOf(root.editor.options.lock_action)
+        onActivated: index => root.editor.setOption("lock_action", root.lockActions[index])
+    }
+    QQC2.ComboBox {
+        Kirigami.FormData.label: qsTr("Lock screen profile:")
+        visible: root.editor.options.lock_action === "profile"
+        Layout.minimumWidth: lockAction.implicitWidth
+        model: root.editor.profiles.map(p => p.name)
+        currentIndex: model.indexOf(root.editor.options.lock_profile)
+        displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
+        onActivated: root.editor.setOption("lock_profile", currentText)
     }
     QQC2.CheckBox {
         visible: root.hasBattery
