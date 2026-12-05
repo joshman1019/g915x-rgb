@@ -3,7 +3,7 @@ post_install() {
 Reconnect the keyboard so the new device rule applies, then run as your user:
   systemctl --user daemon-reload
   systemctl --user enable --now g915x-rgb.service
-Typing effects are optional; see /usr/share/doc/g915x-rgb/README.md
+Typing effects and the G keys need an optional rule; see /usr/share/doc/g915x-rgb/README.md
 EOF
 }
 

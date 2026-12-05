@@ -9,9 +9,10 @@ No existing Linux tool (OpenRGB, g810-led, libratbag) supports the G915 X. This 
 - Per-key and group colors, with blends across a selection, undo and redo
 - 18 background effects, also usable once at login
 - Optional typing effects: Glow, Ripple, Starburst and Heat
-- Profiles that switch with the active application (KDE Plasma)
+- Profiles that switch with the active application, with a fallback profile (KDE Plasma)
 - G keys that switch profiles, press shortcuts or type text (KDE Plasma)
 - Turns off or shows a chosen profile when the screen locks; can dim when idle
+- Optional low-battery warning on the G keys
 - A Kirigami interface that follows your Plasma theme
 
 ## Installing (Arch Linux)
@@ -29,22 +30,58 @@ systemctl --user enable --now g915x-rgb.service
 ```
 
 Open **G915 X Lighting** from the application menu, or apply a saved profile
-with `g915x-rgb-apply "Profile name"`.
+with `g915x-rgb-apply "Profile name"`. The **Device** page can also start the
+lighting at login.
 
 ## Permissions
 
 The package lets the logged-in user reach only the keyboard's lighting
 interface, which does not carry key presses. No group membership is needed.
 
-Typing effects do need key presses. They are off by default. To allow them,
-install `python-evdev` and copy the optional rule, knowing that it lets every
-program you run read this keyboard:
+Typing effects and the G keys do need key presses. To allow them, install
+`python-evdev` and copy the optional rule, knowing that it lets every program
+you run read this keyboard:
 
 ```bash
 sudo cp /usr/share/doc/g915x-rgb/70-g915x-typing.rules /etc/udev/rules.d/
 ```
 
-Then reconnect the keyboard.
+Then reconnect the keyboard. Until then, the **Typing** and **G keys** pages
+say that key presses can't be read.
+
+## G keys
+
+On the **G keys** page, each of G1–G9 can switch the lighting profile, press
+keys, or type text.
+
+- **Press keys:** choose it, then press the combination to record, such as
+  `Ctrl+Shift+T`, or a sequence such as `Ctrl+K, Ctrl+C`.
+- **Type text:** enter the text to type.
+
+Pressing keys and typing go through KDE Plasma's remote desktop portal. Plasma
+asks once for permission to control the keyboard, when you first assign such
+an action, and remembers the answer. If you decline, the page offers to ask
+again.
+
+Text is typed with your current keyboard layout, so characters that layout
+can't type, such as emoji, are skipped. G keys do nothing while the screen is
+locked.
+
+To have a G key open an application or run a command, add a custom shortcut in
+KDE's shortcut settings; the page explains how and links to them. KDE shows the
+G keys under its own names, such as "Tools" for G1. G8 and G9 arrive as
+Microphone Mute and Touchpad Toggle, so KDE may already act on them.
+
+## Settings
+
+Settings live in `~/.config/g915x-rgb/`:
+
+| File               | Holds                                                                 |
+| ------------------ | --------------------------------------------------------------------- |
+| `profiles/`        | One JSON file per profile                                             |
+| `auto_switch.json` | Application rules and the fallback profile                            |
+| `gkeys.json`       | G-key actions                                                         |
+| `config.json`      | Device options, the last chosen profile and Plasma's G-key permission |
 
 ## Logs
 
@@ -69,14 +106,32 @@ The G915 X communicates via Logitech's HID++ 4.2 protocol over a USB HID interfa
 | Key Group                      | Address Range     | Notes             |
 | ------------------------------ | ----------------- | ----------------- |
 | Standard keys (A-Z, 0-9, etc.) | `HID keycode - 3` | Standard offset   |
-| Modifiers (Shift, Ctrl, Alt)   | `0x63-0x6F`       | Logitech-specific |
+| Modifiers (Shift, Ctrl, Alt)   | `0x68-0x6F`       | Logitech-specific |
 | G-keys (G1-G9)                 | `0xB4-0xBC`       | Logitech-specific |
 | Media keys                     | `0x9B-0x9E`       | Logitech-specific |
 | Logo                           | `0xD2`            | Logitech-specific |
 
 ## Contributing
 
-Contributions welcome! Key areas for improvement:
+Contributions welcome! Changes need to work on Linux with KDE Plasma, and the
+tests must pass there:
+
+```bash
+sudo pacman -S python-pytest
+QT_QPA_PLATFORM=offscreen python -m pytest -q
+```
+
+The tests need PySide6, dbus-python, PyGObject and libxkbcommon, which the
+package's dependencies provide. To try a change without installing it, stop
+the installed service and run both parts from the checkout:
+
+```bash
+systemctl --user stop g915x-rgb.service
+PYTHONPATH=src python -m g915x_rgb.daemon    # in one terminal
+PYTHONPATH=src python -m g915x_rgb.app       # in another
+```
+
+Key areas for improvement:
 
 - **Additional keyboard support** - the HID++ protocol is similar across Logitech keyboards. Adapting for G915, G815, or other models should be straightforward.
 - **Better key layout** - pixel-perfect positioning to match the physical keyboard
