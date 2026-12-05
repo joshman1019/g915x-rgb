@@ -78,6 +78,26 @@ def test_gkey_action_saves_without_undo(editor):
     assert editor._gkey_actions[180] == action
 
 
+def test_gkeys_press_keys_or_type_text(editor):
+    from PySide6.QtGui import QKeySequence
+    editor.setGKeyKeys(180, QKeySequence("Ctrl+K, Ctrl+C"))
+    editor.setGKeyAction(181, "text", "hello ")
+    editor.setGKeyAction(182, "text", "")
+    assert editor._gkey_actions == {180: {"type": "keys", "keys": "Ctrl+K, Ctrl+C"},
+                                    181: {"type": "text", "text": "hello "}}
+    gkeys = editor.profile["gkeys"]
+    assert (gkeys[0]["type"], gkeys[0]["value"]) == ("keys", "Ctrl+K, Ctrl+C")
+    assert ("reload_gkey_actions",) in editor._daemon.calls
+
+    editor.setGKeyKeys(180, QKeySequence())
+    assert 180 not in editor._gkey_actions
+
+
+def test_typing_permission_can_be_asked_again(editor):
+    editor.retryMacroAccess()
+    assert ("retry_macro_access",) in editor._daemon.calls
+
+
 def test_shortcut_settings_open_or_report(editor, monkeypatch):
     import g915x_rgb.editor as module
     launched, messages = [], []

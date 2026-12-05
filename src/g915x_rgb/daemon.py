@@ -27,10 +27,11 @@ from .animation import ANIMATIONS, AnimationConfig
 from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
 from .config import get_last_profile, get_options, set_last_profile, set_option
-from .gkey_actions import get_profile_switch_target, load_gkey_actions
+from .gkey_actions import get_profile_switch_target, load_gkey_actions, uses_typing
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
 from .logging_setup import configure as configure_logging
+from .macros import plan_keys, plan_text
 from .profile import (
     AnimationProfile,
     Profile,
@@ -40,6 +41,7 @@ from .profile import (
 from .reactive import HAVE_EVDEV, KeyEventReader, ReactiveOverlay, find_keyboard_event_devices
 from .renderer import Renderer
 from .transitions import TRANSITIONS, TransitionConfig
+from .virtual_keyboard import VirtualKeyboard
 
 BUS_NAME = "org.g915xrgb.Controller"
 OBJECT_PATH = "/org/g915xrgb/Controller"
@@ -73,14 +75,16 @@ class Status:
     typing_available: bool = True
     idle_available: bool = True
     auto_switch: bool = False
+    macro_access: str = ""          # permission to type macros; see virtual_keyboard
 
 
 class Controller:
     """Profile, device and effect logic, independent of D-Bus."""
 
-    def __init__(self, kb=None, defer=GLib.idle_add) -> None:
+    def __init__(self, kb=None, defer=GLib.idle_add, keyboard=None) -> None:
         self._kb = kb if kb is not None else G915XBackend()
         self._defer = defer
+        self._keyboard = keyboard               # VirtualKeyboard, made when first needed
         self._renderer = Renderer(self._kb)
         self._renderer.set_filter(self._post_process)
         self.status = Status()
@@ -121,6 +125,9 @@ class Controller:
         """Reload shared G-key actions from disk."""
         self._gkey_actions = load_gkey_actions()
         self._configure_reactive()
+        if uses_typing(self._gkey_actions):
+            # Ask for permission now, while the person is in the editor.
+            self._virtual_keyboard().prepare()
 
     def find_profile(self, name: str) -> Profile | None:
         for p in self._profiles:
@@ -415,9 +422,35 @@ class Controller:
         """Run a G key's action on the main loop; not while previewing or locked."""
         if self._previewing or self._locked:
             return
-        target = get_profile_switch_target(self._gkey_actions, address)
-        if target is not None:
+        action = self._gkey_actions.get(address, {})
+        if (target := get_profile_switch_target(self._gkey_actions, address)) is not None:
             self.set_profile(target, reason="gkey")
+        elif action.get("type") == "keys":
+            keys = action["keys"]
+            self._virtual_keyboard().send(lambda keymap, group: plan_keys(keys, keymap, group))
+        elif action.get("type") == "text":
+            text = action["text"]
+
+            def type_text(keymap, group):
+                events, missing = plan_text(text, keymap, group)
+                if missing:
+                    logger.warning("the keyboard layout cannot type %r", missing)
+                return events
+
+            self._virtual_keyboard().send(type_text)
+
+    def _virtual_keyboard(self) -> VirtualKeyboard:
+        if self._keyboard is None:
+            self._keyboard = VirtualKeyboard(dbus.SessionBus(), self._macro_access_changed)
+        return self._keyboard
+
+    def _macro_access_changed(self, access: str) -> None:
+        self.status.macro_access = access
+        self.emit_status()
+
+    def retry_macro_access(self) -> None:
+        """Ask again for permission to type, after it was declined."""
+        self._virtual_keyboard().retry()
 
     # ---------- application rules ----------
     def reload_rules(self) -> None:
@@ -474,6 +507,8 @@ class Controller:
     def shutdown(self) -> None:
         if self._window_source is not None:
             self._window_source.stop()
+        if self._keyboard is not None:
+            self._keyboard.close()
         self.disconnect()
 
 
@@ -518,6 +553,10 @@ class Service(dbus.service.Object):
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
     def ReloadGKeyActions(self):
         self._c.reload_gkey_actions()
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
+    def RetryMacroAccess(self):
+        self._c.retry_macro_access()
 
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
     def ReloadRules(self):

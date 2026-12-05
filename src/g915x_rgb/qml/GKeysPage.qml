@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.kquickcontrols as KQuickControls
 
 ColumnLayout {
     id: root
@@ -13,7 +14,7 @@ ColumnLayout {
     QQC2.Label {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: qsTr("Choose what each G key does. For now, a G key can switch the lighting profile.")
+        text: qsTr("Choose what each G key does: switch the lighting profile, press keys such as a shortcut, or type text.")
     }
 
     Kirigami.InlineMessage {
@@ -21,6 +22,27 @@ ColumnLayout {
         visible: root.editor.status.typing_available === false
         type: Kirigami.MessageType.Warning
         text: qsTr("The service cannot read this keyboard's key presses, so the G keys will not work. See /usr/share/doc/g915x-rgb for how to allow it.")
+    }
+
+    Kirigami.InlineMessage {
+        Layout.fillWidth: true
+        visible: text !== ""
+        type: root.editor.status.macro_access === "asking" ? Kirigami.MessageType.Information
+                                                           : Kirigami.MessageType.Warning
+        text: {
+            switch (root.editor.status.macro_access) {
+            case "asking": return qsTr("To press keys or type text, allow keyboard control when Plasma asks.");
+            case "denied": return qsTr("Keyboard control was not allowed, so G keys that press keys or type text do nothing.");
+            case "unavailable": return qsTr("G keys cannot press keys or type text: this needs KDE Plasma's remote desktop portal.");
+            default: return "";
+            }
+        }
+        actions: Kirigami.Action {
+            visible: root.editor.status.macro_access === "denied"
+            text: qsTr("Ask again")
+            icon.name: "view-refresh"
+            onTriggered: root.editor.retryMacroAccess()
+        }
     }
 
     Repeater {
@@ -43,7 +65,9 @@ ColumnLayout {
                 Layout.preferredWidth: 180
                 model: [
                     { text: qsTr("No action"), value: "" },
-                    { text: qsTr("Switch profile"), value: "switch_profile" }
+                    { text: qsTr("Switch profile"), value: "switch_profile" },
+                    { text: qsTr("Press keys"), value: "keys" },
+                    { text: qsTr("Type text"), value: "text" }
                 ]
                 textRole: "text"
                 valueRole: "value"
@@ -52,29 +76,55 @@ ColumnLayout {
                     currentIndex = Math.max(0, indexOfValue(modelData.type));
                 }
 
+                // Profile switches save at once; keys and text save once they are entered.
                 onActivated: {
-                    const target = targetBox.currentText;
-                    root.editor.setGKeyAction(
-                        modelData.address,
-                        currentValue,
-                        target
-                    );
+                    if (currentValue === "" || currentValue === "switch_profile") {
+                        root.editor.setGKeyAction(modelData.address, currentValue, targetBox.currentText);
+                    } else if (currentValue === "keys") {
+                        keysItem.startCapturing();
+                    } else {
+                        textField.forceActiveFocus();
+                    }
                 }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                visible: actionBox.currentValue === ""
             }
 
             QQC2.ComboBox {
                 id: targetBox
                 Layout.fillWidth: true
+                visible: actionBox.currentValue === "switch_profile"
                 model: root.editor.profiles.map(profile => profile.name)
-                enabled: actionBox.currentValue === "switch_profile"
-                currentIndex: Math.max(0, model.indexOf(modelData.target))
+                currentIndex: Math.max(0, model.indexOf(modelData.value))
+                onActivated: root.editor.setGKeyAction(modelData.address, "switch_profile", currentText)
+            }
 
-                onActivated: {
-                    root.editor.setGKeyAction(
-                        modelData.address,
-                        actionBox.currentValue,
-                        currentText
-                    );
+            KQuickControls.KeySequenceItem {
+                id: keysItem
+                Layout.fillWidth: true
+                visible: actionBox.currentValue === "keys"
+                keySequence: modelData.type === "keys" ? modelData.value : ""
+                multiKeyShortcutsAllowed: true
+                patterns: KQuickControls.ShortcutPattern.Key | KQuickControls.ShortcutPattern.ModifierAndKey
+                checkForConflictsAgainst: KQuickControls.ShortcutType.None
+                onKeySequenceModified: root.editor.setGKeyKeys(modelData.address, keySequence)
+            }
+
+            QQC2.TextField {
+                id: textField
+                Layout.fillWidth: true
+                visible: actionBox.currentValue === "text"
+                text: modelData.type === "text" ? modelData.value : ""
+                placeholderText: qsTr("Text to type")
+                onEditingFinished: {
+                    if (text !== "") {
+                        root.editor.setGKeyAction(modelData.address, "text", text);
+                    } else if (modelData.type === "text") {
+                        root.editor.setGKeyAction(modelData.address, "", "");
+                    }
                 }
             }
         }

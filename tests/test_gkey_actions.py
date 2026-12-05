@@ -124,3 +124,29 @@ def test_rename_profile_target_updates_memory_and_saved_actions(
             "target": "New",
         }
     }
+
+
+def test_typing_actions_need_a_value():
+    assert gkey_actions.make_action("keys", "Ctrl+T") == {"type": "keys", "keys": "Ctrl+T"}
+    assert gkey_actions.make_action("text", "hi ") == {"type": "text", "text": "hi "}
+    assert gkey_actions.make_action("text", "") is None
+    assert gkey_actions.make_action("launch", "x") is None
+
+
+def test_action_values_and_typing():
+    keys = gkey_actions.make_action("keys", "F5")
+    switch = gkey_actions.make_action("switch_profile", "Blue")
+    assert gkey_actions.action_value(keys) == "F5"
+    assert gkey_actions.action_value(switch) == "Blue"
+    assert gkey_actions.action_value(None) == ""
+    assert gkey_actions.uses_typing({0xB4: keys})
+    assert not gkey_actions.uses_typing({0xB4: switch})
+
+
+def test_typing_actions_are_saved_and_loaded(tmp_path, monkeypatch):
+    monkeypatch.setattr(gkey_actions, "GKEYS_PATH", tmp_path / "gkeys.json")
+    actions = {0xB4: {"type": "keys", "keys": "Ctrl+K, Ctrl+C"},
+               0xB5: {"type": "text", "text": "hello"}}
+    gkey_actions.save_gkey_actions(actions)
+    assert gkey_actions.load_gkey_actions() == actions
+    assert gkey_actions.get_profile_switch_target(actions, 0xB4) is None
