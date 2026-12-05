@@ -283,6 +283,69 @@ def test_missing_lock_profile_turns_off(ctl):
     assert all_lit(kb, (0, 0, 0))
 
 
+class FakeVirtualKeyboard:
+    """Runs each macro's plan against a US layout and keeps the key events."""
+
+    def __init__(self):
+        self.events, self.prepared, self.retried = [], 0, 0
+
+    def send(self, plan):
+        from g915x_rgb.xkb import Keymap
+        self.events += plan(Keymap.from_names("us"), 0)
+
+    def prepare(self):
+        self.prepared += 1
+
+    def retry(self):
+        self.retried += 1
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def typing_ctl(ctl):
+    pytest.importorskip("g915x_rgb.xkb")
+    c, kb = ctl
+    c._keyboard = FakeVirtualKeyboard()
+    return c, c._keyboard
+
+
+def test_gkeys_press_keys_and_type_text(typing_ctl):
+    c, vk = typing_ctl
+    g1, g2 = KEY_GROUPS["gkeys"][0].address, KEY_GROUPS["gkeys"][1].address
+    c._gkey_actions = {g1: {"type": "keys", "keys": "Ctrl+T"},
+                       g2: {"type": "text", "text": "Hi"}}
+    c._key_pressed(g1)
+    assert vk.events == [(29, True), (20, True), (20, False), (29, False)]
+    vk.events.clear()
+    c._key_pressed(g2)
+    assert vk.events == [(42, True), (35, True), (35, False), (42, False),
+                         (23, True), (23, False)]
+    assert c.status.current_profile == "Red"
+
+
+def test_assigning_a_typing_action_asks_for_permission(typing_ctl, home):
+    from g915x_rgb import gkey_actions
+    c, vk = typing_ctl
+    gkey_actions.save_gkey_actions({0xB4: {"type": "switch_profile", "target": "Blue"}})
+    c.reload_gkey_actions()
+    assert vk.prepared == 0
+    gkey_actions.save_gkey_actions({0xB4: {"type": "text", "text": "hi"}})
+    c.reload_gkey_actions()
+    assert vk.prepared == 1
+
+
+def test_macro_permission_is_reported_and_can_be_asked_again(typing_ctl):
+    c, vk = typing_ctl
+    statuses = []
+    c.on_status = statuses.append
+    c._macro_access_changed("denied")
+    assert statuses[-1]["macro_access"] == "denied"
+    c.retry_macro_access()
+    assert vk.retried == 1
+
+
 def test_gkeys_do_nothing_while_locked(ctl):
     c, _ = ctl
     g1 = KEY_GROUPS["gkeys"][0].address
@@ -390,3 +453,9 @@ def test_own_windows_do_not_switch(ctl):
     assert c.status.current_profile == "Blue"
     c.window_changed("firefox", "page")
     assert c.status.current_profile == "Red"
+
+
+def test_portal_token_is_remembered(home):
+    assert config.get_portal_token() == ""
+    config.set_portal_token("abc")
+    assert config.get_portal_token() == "abc"

@@ -7,10 +7,11 @@ arch=('any')
 url="https://github.com/joshman1019/g915x-rgb"
 license=('MIT')
 depends=('glib2' 'python' 'python-dbus' 'python-gobject' 'pyside6' 'qt6-declarative'
-         'kirigami' 'qqc2-desktop-style')
+         'kirigami' 'qqc2-desktop-style' 'kdeclarative' 'libei' 'libxkbcommon')
 makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 checkdepends=('python-pytest' 'python-evdev')
-optdepends=('python-evdev: typing effects')
+optdepends=('python-evdev: typing effects and G keys'
+            'xdg-desktop-portal-kde: G keys that press keys or type text')
 provides=('g915x-rgb')
 conflicts=('g915x-rgb')
 install=g915x-rgb.install

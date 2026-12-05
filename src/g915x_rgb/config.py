@@ -54,6 +54,16 @@ def set_last_profile(profile_name: str) -> None:
         _update(last_profile=profile_name)
 
 
+def get_portal_token() -> str:
+    """The portal's restore token for typing macros, or "" if there is none."""
+    token = load_config().get("portal_token")
+    return token if isinstance(token, str) else ""
+
+
+def set_portal_token(token: str) -> None:
+    _update(portal_token=token)
+
+
 def _valid_option(name: str, value: Any) -> bool:
     return (type(value) is type(DEFAULT_OPTIONS[name])
             and value in OPTION_CHOICES.get(name, (value,)))

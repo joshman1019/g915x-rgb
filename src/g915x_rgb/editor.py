@@ -9,6 +9,7 @@ import time
 from PySide6.QtCore import (
     Property, QAbstractListModel, QModelIndex, QObject, QProcess, Qt, QTimer, Signal, Slot,
 )
+from PySide6.QtGui import QKeySequence
 
 from .animation import AnimationConfig, get_animation_choices
 from .animation import ANIMATIONS, _lerp, _scale_frame
@@ -17,7 +18,9 @@ from .config import get_last_profile, get_options
 from .daemon_proxy import DaemonProxy
 from .gkey_actions import (
     GKEY_ADDRESSES,
+    action_value,
     load_gkey_actions,
+    make_action,
     rename_profile_target,
     save_gkey_actions,
 )
@@ -401,20 +404,22 @@ class Editor(QObject):
         self._edited()
 
     @Slot(int, str, str)
-    def setGKeyAction(self, address: int, action_type: str, target: str) -> None:
-        """Assign a G key's action and save it at once; it is not part of undo."""
+    def setGKeyAction(self, address: int, action_type: str, value: str) -> None:
+        """Assign a G key's action and save it at once; it is not part of undo.
+
+        value is the target profile, the keys to press or the text to type.
+        """
         if address not in GKEY_ADDRESSES:
             return
 
         if action_type == "":
             action = None
-        elif action_type == "switch_profile":
-            target = target.strip()
-            if not target or target not in {p.name for p in self._profiles}:
-                return
-            action = {"type": action_type, "target": target}
         else:
-            return
+            action = make_action(action_type,
+                                 value if action_type == "text" else value.strip())
+            if action is None or (action_type == "switch_profile"
+                                  and value not in {p.name for p in self._profiles}):
+                return
 
         if self._gkey_actions.get(address) == action:
             return
@@ -434,6 +439,16 @@ class Editor(QObject):
             return
 
         self._refresh()
+
+    @Slot(int, QKeySequence)
+    def setGKeyKeys(self, address: int, keys: QKeySequence) -> None:
+        """Assign keys recorded on the G keys page; clearing them removes the action."""
+        text = keys.toString(QKeySequence.SequenceFormat.PortableText)
+        self.setGKeyAction(address, "keys" if text else "", text)
+
+    @Slot()
+    def retryMacroAccess(self) -> None:
+        self._daemon.retry_macro_access()
 
     @Slot()
     def openShortcutSettings(self) -> None:
@@ -600,7 +615,7 @@ class Editor(QObject):
                     "address": address,
                     "name": KEY_BY_ADDRESS[address].name,
                     "type": self._gkey_actions.get(address, {}).get("type", ""),
-                    "target": self._gkey_actions.get(address, {}).get("target", ""),
+                    "value": action_value(self._gkey_actions.get(address)),
                 }
                 for address in GKEY_ADDRESSES
             ],

@@ -76,6 +76,9 @@ class DaemonProxy(QObject):
     def reload_gkey_actions(self) -> None:
         self._call("ReloadGKeyActions")
 
+    def retry_macro_access(self) -> None:
+        self._call("RetryMacroAccess")
+
     def set_option(self, name: str, value_json: str) -> None:
         self._call("SetOption", name, value_json)
 

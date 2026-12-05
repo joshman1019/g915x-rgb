@@ -19,10 +19,12 @@ def home(tmp_path, monkeypatch):
     """An empty configuration directory."""
     import g915x_rgb.auto_switch as auto
     import g915x_rgb.config as config
+    import g915x_rgb.gkey_actions as gkey_actions
     import g915x_rgb.profile as profile
 
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(gkey_actions, "GKEYS_PATH", tmp_path / "gkeys.json")
     monkeypatch.setattr(profile, "PROFILES_DIR", tmp_path / "profiles")
     rules = tmp_path / "auto_switch.json"
     monkeypatch.setattr(auto.AutoSwitchRules.save, "__defaults__", (rules,))
