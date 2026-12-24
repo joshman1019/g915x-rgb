@@ -489,9 +489,12 @@ class Controller:
         if win_class == APP_ID:
             # The editor and its dialogs: keep showing the profile being edited.
             return
-        if (win_class, title) == self._last_window:
+        previous, self._last_window = self._last_window, (win_class, title)
+        if (win_class == previous[0]
+                and self.rules.match(win_class, title) is self.rules.match(*previous)):
+            # Only the title changed, to no effect: keep a profile chosen since,
+            # such as with a G key. Some titles change many times a second.
             return
-        self._last_window = (win_class, title)
         self._apply_rules()
 
     def _apply_rules(self) -> None:

@@ -474,6 +474,24 @@ def test_fallback_covers_unmatched_windows(ctl):
     assert c.status.current_profile == "Blue"
 
 
+def test_a_new_title_switches_only_when_another_rule_matches(ctl):
+    c, _ = ctl
+    solid("Green", (0, 255, 0)).save()
+    c.reload_profiles()
+    c.rules = daemon.AutoSwitchRules.from_dict(
+        {"enabled": True, "rules": [{"profile": "Blue", "title_contains": "vim"},
+                                    {"profile": "Red", "class_regex": "konsole"}]})
+    c.window_changed("konsole", "shell")
+    assert c.status.current_profile == "Red"
+    c.window_changed("konsole", "vim notes")
+    assert c.status.current_profile == "Blue"
+    c.set_profile("Green", reason="gkey")
+    c.window_changed("konsole", "vim notes [+]")
+    assert c.status.current_profile == "Green"
+    c.window_changed("konsole", "shell")
+    assert c.status.current_profile == "Red"
+
+
 def test_missing_fallback_keeps_the_chosen_profile(ctl):
     c, _ = ctl
     c.rules = daemon.AutoSwitchRules.from_dict(

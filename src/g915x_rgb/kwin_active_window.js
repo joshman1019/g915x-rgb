@@ -2,8 +2,8 @@
 //
 // Loaded by g915x_rgb.auto_switch.KWinSource via the KWin scripting DBus
 // interface. KWin runs this in its built-in JS engine; we just want it
-// to call our DBus method whenever the focused window changes so the
-// daemon can match rules and switch profiles.
+// to call our DBus method whenever the focused window or its title changes
+// so the daemon can match rules and switch profiles.
 //
 // Compatible with KDE Plasma 5 and 6 (uses workspace.activeWindow on 6,
 // workspace.activeClient on 5).
@@ -32,10 +32,27 @@ function send() {
     );
 }
 
+var watched = null;
+
+function watchTitle() {
+    try {
+        if (watched) watched.captionChanged.disconnect(send);
+    } catch (e) {
+        // The window has closed, and its connection with it.
+    }
+    watched = pickWindow();
+    if (watched) watched.captionChanged.connect(send);
+}
+
+function activated() {
+    watchTitle();
+    send();
+}
+
 // Plasma 6 names the signal windowActivated; Plasma 5 clientActivated.
 if (typeof workspace.windowActivated !== "undefined") {
-    workspace.windowActivated.connect(send);
+    workspace.windowActivated.connect(activated);
 } else if (typeof workspace.clientActivated !== "undefined") {
-    workspace.clientActivated.connect(send);
+    workspace.clientActivated.connect(activated);
 }
-send();
+activated();
