@@ -5,13 +5,9 @@ Provides:
 * :class:`AutoSwitchRules` — file-backed list of (matcher → profile) rules,
   evaluated top-to-bottom for each active-window event.
 * :class:`KWinSource` — installs a small KWin JS script that reports
-  active-window changes to the daemon over D-Bus. The daemon plumbs the
-  resulting class/title pair into the rule matcher.
+  active-window changes to the daemon over D-Bus.
 
-Only KWin (KDE Plasma 5/6) is wired up in this version; other compositors
-fall through with a logged warning. The :class:`ActiveWindowSource`
-Protocol is shaped so Hyprland or Sway adapters can drop in later
-without changes elsewhere.
+Only KWin (KDE Plasma 5/6) is supported; elsewhere the rules do nothing.
 """
 
 from __future__ import annotations
@@ -20,21 +16,16 @@ import fnmatch
 import json
 import logging
 import re
-import shutil
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
 
-from .config import write_json
-from .profile import RULES_PATH
+from .config import CONFIG_DIR, write_json
 
 logger = logging.getLogger("g915x.auto_switch")
 
+RULES_PATH = CONFIG_DIR / "auto_switch.json"
 DEFAULT_TRANSITION = "fade"
 CATCH_ALL = (".*", "^.*$", "*", ".+")
-
-ACTIVE_WINDOW_HANDLER = Callable[[str, str], None]
 
 
 # =====================================================================
@@ -147,51 +138,37 @@ class AutoSwitchRules:
             fallback=fallback,
         )
 
-    def save(self, path: Path = RULES_PATH) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json(path, self.to_dict())
+    def save(self) -> None:
+        write_json(RULES_PATH, self.to_dict())
 
     @classmethod
-    def load(cls, path: Path = RULES_PATH) -> "AutoSwitchRules":
-        if not path.exists():
+    def load(cls) -> "AutoSwitchRules":
+        if not RULES_PATH.exists():
             return cls()
         try:
-            with open(path) as f:
+            with open(RULES_PATH) as f:
                 return cls.from_dict(json.load(f))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            logger.warning("could not load auto-switch rules from %s: %s", path, e)
+            logger.warning("could not load auto-switch rules from %s: %s", RULES_PATH, e)
             return cls()
 
 
 # =====================================================================
-# Active window source — Protocol + KWin implementation
+# Active window source
 # =====================================================================
-
-class ActiveWindowSource(Protocol):
-    name: str
-
-    def start(self, on_change: ACTIVE_WINDOW_HANDLER) -> bool: ...
-    def stop(self) -> None: ...
-
 
 class KWinSource:
     """Installs a KWin script that pushes active-window changes via DBus.
 
     The KWin script calls ``org.g915xrgb.Controller.OnActiveWindowChanged``
-    whenever the active window changes. The daemon's DBus service
-    implements that method and forwards the call here via ``ingest``.
+    whenever the active window changes.
     """
-
-    name = "kwin"
 
     def __init__(self, script_path: Path) -> None:
         self._script_path = script_path
-        self._on_change: ACTIVE_WINDOW_HANDLER | None = None
         self._script_id: int | None = None
 
-    def start(self, on_change: ACTIVE_WINDOW_HANDLER) -> bool:
-        self._on_change = on_change
-
+    def start(self) -> bool:
         if not self._script_path.exists():
             logger.warning("KWin script missing: %s", self._script_path)
             return False
@@ -214,11 +191,6 @@ class KWinSource:
         except dbus.DBusException as e:
             logger.warning("KWin scripting unavailable: %s", e)
             return False
-
-    def ingest(self, win_class: str, title: str) -> None:
-        """Called by the daemon's DBus handler when KWin reports a change."""
-        if self._on_change is not None:
-            self._on_change(win_class, title)
 
     def stop(self) -> None:
         if self._script_id is None:

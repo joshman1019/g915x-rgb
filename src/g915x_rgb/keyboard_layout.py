@@ -26,13 +26,6 @@ def _hid(code: int) -> int:
     return code - 3
 
 
-# Key groups for bulk operations
-GROUPS = [
-    "gkeys", "logo", "indicators", "multimedia",
-    "fkeys", "modifiers", "arrows", "numeric",
-    "functions", "keys",
-]
-
 # === Layout geometry ===
 # Standard ANSI full-size: main area is 15u wide
 # G915 X adds: G-key column (left), media keys (top-right)
