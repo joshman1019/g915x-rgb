@@ -179,10 +179,26 @@ Kirigami.ApplicationWindow {
     }
     Kirigami.PromptDialog {
         id: deleteDialog
+        property var uses: ({})
+        // What else the deletion changes, one line each.
+        readonly property var effects: [
+            uses.rules?.length ? qsTr("App rules removed: %1").arg(uses.rules.join(", ")) : "",
+            uses.gkeys?.length ? qsTr("G keys cleared: %1").arg(uses.gkeys.join(", ")) : "",
+            uses.fallback ? qsTr("Applications without a rule will keep the last chosen profile.") : "",
+            uses.lock ? qsTr("The lighting will turn off when the screen locks.") : ""
+        ].filter(text => text !== "")
         title: qsTr("Delete profile")
         subtitle: qsTr("Delete “%1”? This cannot be undone.").arg(window.editor.profile.name)
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAboutToShow: uses = window.editor.profileUses()
         onAccepted: window.editor.deleteProfile()
+        QQC2.Label {
+            Layout.fillWidth: true
+            visible: deleteDialog.effects.length > 0
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: deleteDialog.effects.join("\n")
+        }
     }
     Kirigami.PromptDialog {
         id: closeDialog

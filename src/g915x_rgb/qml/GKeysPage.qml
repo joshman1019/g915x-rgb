@@ -76,13 +76,13 @@ ColumnLayout {
                     currentIndex = Math.max(0, indexOfValue(modelData.type));
                 }
 
-                // Profile switches save at once; keys and text save once they are entered.
+                // Clearing saves at once; the others save once their value is chosen.
                 onActivated: {
-                    if (currentValue === "" || currentValue === "switch_profile") {
-                        root.editor.setGKeyAction(modelData.address, currentValue, targetBox.currentText);
+                    if (currentValue === "") {
+                        root.editor.setGKeyAction(modelData.address, "", "");
                     } else if (currentValue === "keys") {
                         keysItem.startCapturing();
-                    } else {
+                    } else if (currentValue === "text") {
                         textField.forceActiveFocus();
                     }
                 }
@@ -98,7 +98,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: actionBox.currentValue === "switch_profile"
                 model: root.editor.profiles.map(profile => profile.name)
-                currentIndex: Math.max(0, model.indexOf(modelData.value))
+                currentIndex: modelData.type === "switch_profile" ? model.indexOf(modelData.value) : -1
+                displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
                 onActivated: root.editor.setGKeyAction(modelData.address, "switch_profile", currentText)
             }
 
