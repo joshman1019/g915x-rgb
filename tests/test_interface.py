@@ -83,14 +83,14 @@ def test_a_rule_edits_in_place_and_never_goes_empty(interface, editor):
 
     def finish(field, text):
         """Type into a field of the rule and leave it; what it shows then."""
-        item = f"rules.itemAt(0).children[0].children[{field}]"
+        item = f"rules.itemAt(0).children[0].children[{field}]"     # after two labels
         evaluate(page, f"{item}.text = '{text}'")
         evaluate(page, f"{item}.editingFinished()")
         return evaluate(page, f"{item}.text")
 
-    assert finish(0, "") == "konsole"           # nothing else to match: refused
-    assert finish(1, "vim") == "vim"
-    assert finish(0, "") == ""
-    assert finish(1, "") == "vim"
+    assert finish(2, "") == "konsole"           # nothing else to match: refused
+    assert finish(3, "vim") == "vim"
+    assert finish(2, "") == ""
+    assert finish(3, "") == "vim"
     assert evaluate(page, "rules.itemAt(0)") == row
     assert warnings == []

@@ -14,6 +14,12 @@ ColumnLayout {
 
     spacing: Kirigami.Units.largeSpacing
 
+    component FieldLabel: QQC2.Label {
+        Layout.fillWidth: true
+        color: Kirigami.Theme.disabledTextColor
+        elide: Text.ElideRight
+    }
+
     RowLayout {
         Kirigami.Heading { Layout.fillWidth: true; level: 3; text: qsTr("Switch profile by application") }
         QQC2.Switch {
@@ -45,8 +51,17 @@ ColumnLayout {
                     field.text = Qt.binding(value);
             }
 
+            // Above the first rule, or every rule when each takes two lines.
+            readonly property bool labelled: index === 0 || root.columns === 1
+
             columns: root.columns
-            RowLayout {
+            uniformCellWidths: true
+            GridLayout {
+                columns: 2
+                Layout.alignment: Qt.AlignTop
+                uniformCellWidths: true
+                FieldLabel { visible: rule.labelled; text: qsTr("Application") }
+                FieldLabel { visible: rule.labelled; text: qsTr("Title contains") }
                 QQC2.TextField {
                     id: application
                     Layout.fillWidth: true
@@ -64,7 +79,11 @@ ColumnLayout {
                     onEditingFinished: rule.save(titleText, "title_contains", () => rule.title)
                 }
             }
-            RowLayout {
+            GridLayout {
+                columns: 3
+                Layout.alignment: Qt.AlignTop
+                FieldLabel { visible: rule.labelled; text: qsTr("Profile") }
+                FieldLabel { visible: rule.labelled; Layout.columnSpan: 2; text: qsTr("Transition") }
                 QQC2.ComboBox {
                     Layout.fillWidth: true
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 9    // fits "Choose a profile"
@@ -82,46 +101,61 @@ ColumnLayout {
                     Accessible.name: qsTr("Transition")
                     onActivated: root.editor.rules.update(rule.index, "transition", currentValue)
                 }
-                QQC2.ToolButton {
-                    icon.name: "arrow-up"
-                    enabled: rule.index > 0
-                    Accessible.name: qsTr("Move rule up")
-                    onClicked: root.editor.rules.move(rule.index, rule.index - 1)
-                }
-                QQC2.ToolButton {
-                    icon.name: "arrow-down"
-                    enabled: rule.index < rules.count - 1
-                    Accessible.name: qsTr("Move rule down")
-                    onClicked: root.editor.rules.move(rule.index, rule.index + 1)
-                }
-                QQC2.ToolButton {
-                    icon.name: "edit-delete-remove"
-                    Accessible.name: qsTr("Remove rule")
-                    onClicked: root.editor.rules.remove(rule.index)
+                RowLayout {
+                    QQC2.ToolButton {
+                        icon.name: "arrow-up"
+                        enabled: rule.index > 0
+                        Accessible.name: qsTr("Move rule up")
+                        onClicked: root.editor.rules.move(rule.index, rule.index - 1)
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "arrow-down"
+                        enabled: rule.index < rules.count - 1
+                        Accessible.name: qsTr("Move rule down")
+                        onClicked: root.editor.rules.move(rule.index, rule.index + 1)
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "edit-delete-remove"
+                        Accessible.name: qsTr("Remove rule")
+                        onClicked: root.editor.rules.remove(rule.index)
+                    }
                 }
             }
         }
     }
+    Kirigami.Separator { Layout.fillWidth: true }
+    RowLayout {
+        Kirigami.Heading { Layout.fillWidth: true; level: 3; text: qsTr("Add a rule") }
+        QQC2.Button { text: qsTr("Pick a window"); icon.name: "crosshairs"; onClicked: root.editor.rules.pickWindow() }
+    }
     GridLayout {
         columns: root.columns
-        RowLayout {
+        uniformCellWidths: true
+        GridLayout {
+            columns: 2
+            Layout.alignment: Qt.AlignTop
+            uniformCellWidths: true
+            FieldLabel { text: qsTr("Application") }
+            FieldLabel { text: qsTr("Title contains") }
             QQC2.TextField {
                 id: pattern
                 Layout.fillWidth: true
-                placeholderText: qsTr("Application, such as konsole")
+                placeholderText: qsTr("Such as konsole")
                 Accessible.name: qsTr("New rule application")
                 onAccepted: add.clicked()
             }
             QQC2.TextField {
                 id: title
                 Layout.fillWidth: true
-                placeholderText: qsTr("Title contains (optional)")
+                placeholderText: qsTr("Optional")
                 Accessible.name: qsTr("New rule title")
                 onAccepted: add.clicked()
             }
         }
-        RowLayout {
-            QQC2.Button { text: qsTr("Pick a window"); icon.name: "crosshairs"; onClicked: root.editor.rules.pickWindow() }
+        GridLayout {
+            columns: 2
+            Layout.alignment: Qt.AlignTop
+            FieldLabel { Layout.columnSpan: 2; text: qsTr("Profile") }
             QQC2.ComboBox { id: target; Layout.fillWidth: true; model: root.names; Accessible.name: qsTr("New rule profile") }
             QQC2.Button {
                 id: add
@@ -136,6 +170,7 @@ ColumnLayout {
             }
         }
     }
+    Kirigami.Separator { Layout.fillWidth: true }
     RowLayout {
         QQC2.Label { text: qsTr("Default fallback profile:") }
         QQC2.ComboBox {
