@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .animation import Frame, RGB, _dim, _lerp
-from .keyboard_layout import G915X_KEYS, KEY_BY_ADDRESS, LAYOUT_HEIGHT, LAYOUT_WIDTH
+from .keyboard_layout import G915X_KEYS
 
 
 @dataclass
@@ -85,14 +85,6 @@ def _scale(frame: Frame, intensity: float) -> Frame:
     if intensity == 1.0:
         return frame
     return {a: _dim(c, intensity) for a, c in frame.items()}
-
-
-def _saturation(c: RGB) -> float:
-    mx = max(c)
-    mn = min(c)
-    if mx == 0:
-        return 0.0
-    return (mx - mn) / mx
 
 
 def _to_grayscale(c: RGB) -> RGB:

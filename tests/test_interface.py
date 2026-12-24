@@ -33,9 +33,9 @@ def test_the_main_window_lists_every_page(interface):
 def test_page_shows_without_warnings(interface, editor, page):
     window, warnings = interface
     window.setProperty("page", PAGES.index(page))
-    editor.addRule("konsole", "Two")    # so the rules page has a row to draw
+    editor.rules.add("konsole", "Two")    # so the rules page has a row to draw
     QTest.qWait(50)
-    assert editor._page == page
+    assert editor.screen.page == page
     assert warnings == []
 
 
@@ -50,8 +50,8 @@ def test_deleting_says_what_else_changes(interface, editor):
     assert evaluate(window, "deleteDialog.effects.join('|')") == ""
     evaluate(window, "deleteDialog.close()")
 
-    editor.addRule("konsole", "One")
-    editor.setGKeyAction(0xB4, "switch_profile", "One")
+    editor.rules.add("konsole", "One")
+    editor.gkeys.setAction(0xB4, "switch_profile", "One")
     evaluate(window, "deleteDialog.open()")
     assert evaluate(window, "deleteDialog.effects.join('|')") == (
         "App rules removed: konsole|G keys cleared: G1")

@@ -59,16 +59,6 @@ def test_v2_round_trip_preserves_all_fields():
     assert "gkey_actions" not in p2.to_dict()
 
 
-def test_legacy_property_setters_still_work():
-    p = Profile(name="X")
-    p.startup_animation = "matrix"
-    p.animation_primary = (10, 20, 30)
-    p.animation_secondary = (40, 50, 60)
-    assert p.startup.name == "matrix"
-    assert p.startup.primary == (10, 20, 30)
-    assert p.startup.secondary == (40, 50, 60)
-
-
 def test_duplicate_profile_is_independent():
     a = Profile(name="A")
     a.group_colors["keys"] = (1, 2, 3)

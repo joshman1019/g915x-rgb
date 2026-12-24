@@ -30,13 +30,13 @@ from .transitions import TRANSITIONS, TransitionConfig
 
 logger = logging.getLogger("g915x.renderer")
 
+# Smallest channel change worth sending while something is moving.
+MIN_CHANGE = 5
+
 # A reactive source returns ``{address: (color, alpha)}`` where ``alpha``
 # is in [0, 1] and controls how strongly the overlay color blends over
 # the underlying layer (base or ambient). Sparse — only the affected
 # keys appear in the dict.
-# Smallest channel change worth sending while something is moving.
-MIN_CHANGE = 5
-
 ReactiveSource = Callable[[float], dict[int, tuple[RGB, float]]]
 
 
@@ -187,11 +187,6 @@ class Renderer:
     def set_reactive_source(self, source: ReactiveSource | None) -> None:
         with self._lock:
             self._state.reactive = source
-
-    def visible_frame(self) -> Frame:
-        """Snapshot of the most recent frame sent to the keyboard."""
-        with self._lock:
-            return dict(self._last_sent)
 
     # ---------- internals ----------
     def _compose(self, now: float) -> Frame:

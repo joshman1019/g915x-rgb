@@ -480,7 +480,7 @@ class Controller:
             script = find_kwin_script()
             if script is not None:
                 source = KWinSource(script)
-                if source.start(self.window_changed):
+                if source.start():
                     self._window_source = source
         self.status.auto_switch = self._window_source is not None
         self.emit_status()

@@ -16,18 +16,15 @@ A v2 profile carries:
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from .config import CONFIG_DIR
-from .keyboard_layout import G915X_KEYS, KEY_BY_ADDRESS, KEY_BY_NAME
+from .config import CONFIG_DIR, write_json
+from .keyboard_layout import G915X_KEYS, KEY_BY_ADDRESS
 
 PROFILES_DIR = CONFIG_DIR / "profiles"
-RULES_PATH = CONFIG_DIR / "auto_switch.json"
 
 SCHEMA_VERSION = 2
 
@@ -99,31 +96,6 @@ class Profile:
     ambient: AnimationProfile = field(default_factory=AnimationProfile)
     reactive: ReactiveProfile = field(default_factory=ReactiveProfile)
     _saved_path: Path | None = field(default=None, repr=False)
-
-    # ----- legacy-compat properties used by older callers -----
-    @property
-    def startup_animation(self) -> str:
-        return self.startup.name
-
-    @startup_animation.setter
-    def startup_animation(self, name: str) -> None:
-        self.startup = replace(self.startup, name=name)
-
-    @property
-    def animation_primary(self) -> RGB:
-        return self.startup.primary
-
-    @animation_primary.setter
-    def animation_primary(self, color: RGB) -> None:
-        self.startup = replace(self.startup, primary=color)
-
-    @property
-    def animation_secondary(self) -> RGB:
-        return self.startup.secondary
-
-    @animation_secondary.setter
-    def animation_secondary(self, color: RGB) -> None:
-        self.startup = replace(self.startup, secondary=color)
 
     # ----- color resolution -----
     def get_effective_color(self, address: int) -> RGB:
@@ -203,25 +175,8 @@ class Profile:
 
     def save(self) -> Path:
         """Atomically write the profile to disk; remove the prior file if renamed."""
-        PROFILES_DIR.mkdir(parents=True, exist_ok=True)
         path = self._target_path()
-        filename = path.name
-
-        fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{filename}.", dir=str(PROFILES_DIR), suffix=".tmp",
-        )
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(self.to_dict(), f, indent=2)
-            os.replace(tmp_name, path)
-        except Exception:
-            # Best-effort cleanup if anything goes wrong before replace.
-            try:
-                os.unlink(tmp_name)
-            except FileNotFoundError:
-                pass
-            raise
-
+        write_json(path, self.to_dict())
         if self._saved_path and self._saved_path != path and self._saved_path.exists():
             self._saved_path.unlink()
         self._saved_path = path
@@ -281,21 +236,6 @@ def load_all_profiles_with_errors() -> LoadResult:
 def load_all_profiles() -> list[Profile]:
     """Convenience wrapper for callers that don't care about errors."""
     return load_all_profiles_with_errors().profiles
-
-
-def import_from_g810_script(script_path: str) -> Profile:
-    p = Profile(name=Path(script_path).stem)
-    with open(script_path) as f:
-        for line in f:
-            line = line.strip()
-            m = re.match(r"g\d+x?-led\s+-g\s+(\w+)\s+([0-9a-fA-F]{6})", line)
-            if m:
-                p.group_colors[m.group(1)] = _parse_hex(m.group(2))
-                continue
-            m = re.match(r"g\d+x?-led\s+-k\s+(\w+)\s+([0-9a-fA-F]{6})", line)
-            if m and m.group(1) in KEY_BY_NAME:
-                p.key_colors[KEY_BY_NAME[m.group(1)].address] = _parse_hex(m.group(2))
-    return p
 
 
 def create_default_profile() -> Profile:
