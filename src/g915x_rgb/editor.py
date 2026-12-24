@@ -19,6 +19,7 @@ from .daemon_proxy import DaemonProxy
 from .gkey_actions import (
     GKEY_ADDRESSES,
     action_value,
+    keys_switching_to,
     load_gkey_actions,
     make_action,
     rename_profile_target,
@@ -222,19 +223,8 @@ class Editor(QObject):
         if old and old != p.name:
             if rename_profile_target(self._gkey_actions, old, p.name):
                 self._save_gkey_actions()
-
-            if (self._rules.fallback == old
-                    or any(r.profile == old for r in self._rules.rules)):
-                for r in self._rules.rules:
-                    if r.profile == old:
-                        r.profile = p.name
-                if self._rules.fallback == old:
-                    self._rules.fallback = p.name
-                try:
-                    self._store_rules()
-                except OSError as e:
-                    self.message.emit(f"Could not save: {e.strerror or e}")
-
+            if self._rules.rename_profile(old, p.name):
+                self._store_rules()
             if self._options["lock_profile"] == old:
                 self.setOption("lock_profile", p.name)
 
@@ -266,12 +256,16 @@ class Editor(QObject):
     def selectProfile(self, index: int) -> None:
         if 0 <= index < len(self._profiles) and index != self._index:
             self._index = index
-            self._push.stop()
-            if self._is_dirty(self._p):
-                self._send_preview()
-            else:
-                self._daemon.apply(self._p.name, "fade")
-            self._refresh()
+            self._show_selected("fade")
+
+    def _show_selected(self, transition: str = "") -> None:
+        """Show the selected profile here and on the keyboard, unsaved edits included."""
+        self._push.stop()
+        if self._is_dirty(self._p):
+            self._send_preview()
+        else:
+            self._daemon.apply(self._p.name, transition)
+        self._refresh()
 
     def _free_name(self, name: str, ignore: Profile | None = None) -> str:
         used = {p.name.lower() for p in self._profiles if p is not ignore}
@@ -294,8 +288,40 @@ class Editor(QObject):
             self._p.name = self._free_name(name, self._p)
             self._edited()
 
+    def _names(self, p: Profile) -> set[str]:
+        """The names that point to a profile: its own, and the saved one if renamed since."""
+        return {p.name, (self._saved.get(id(p)) or p.to_dict())["name"]}
+
+    @Slot(result="QVariantMap")
+    def profileUses(self) -> dict:
+        """What deleting the selected profile would also change."""
+        names = self._names(self._p)
+        return {
+            "rules": [r.class_regex or r.title_contains or ""
+                      for r in self._rules.rules if r.profile in names],
+            "gkeys": [KEY_BY_ADDRESS[a].name
+                      for a in keys_switching_to(self._gkey_actions, names)],
+            "fallback": self._rules.fallback in names,
+            "lock": (self._options["lock_action"] == "profile"
+                     and self._options["lock_profile"] in names),
+        }
+
+    def _forget_profile(self, names: set[str]) -> None:
+        """Clear everything that points to a deleted profile."""
+        if self._rules.remove_profiles(names):
+            self._store_rules()
+        if keys := keys_switching_to(self._gkey_actions, names):
+            for address in keys:
+                del self._gkey_actions[address]
+            self._save_gkey_actions()
+        if self._options["lock_profile"] in names:
+            if self._options["lock_action"] == "profile":
+                self.setOption("lock_action", "off")
+            self.setOption("lock_profile", "")
+
     @Slot()
     def deleteProfile(self) -> None:
+        """Delete the selected profile, and whatever points to it."""
         if len(self._profiles) < 2:
             return
         p = self._p
@@ -304,13 +330,12 @@ class Editor(QObject):
         except OSError as e:
             self.message.emit(f"Could not delete: {e.strerror or e}")
             return
+        self._forget_profile(self._names(p))
         for store in (self._undo, self._redo, self._saved):
             store.pop(id(p), None)
         self._profiles.remove(p)
         self._index = min(self._index, len(self._profiles) - 1)
-        if not self._is_dirty(self._p):
-            self._daemon.apply(self._p.name)
-        self._refresh()
+        self._show_selected()
 
     # ---------- selection and colors ----------
     def _select(self, addresses: set[int]) -> None:

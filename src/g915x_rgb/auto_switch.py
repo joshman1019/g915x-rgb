@@ -104,6 +104,26 @@ class AutoSwitchRules:
                 return rule
         return None
 
+    def rename_profile(self, old: str, new: str) -> bool:
+        """Follow a renamed profile; whether anything pointed to it."""
+        used = [r for r in self.rules if r.profile == old]
+        for rule in used:
+            rule.profile = new
+        is_fallback = self.fallback == old
+        if is_fallback:
+            self.fallback = new
+        return bool(used) or is_fallback
+
+    def remove_profiles(self, names: set[str]) -> bool:
+        """Drop the rules and fallback for these profiles; whether there were any."""
+        kept = [r for r in self.rules if r.profile not in names]
+        is_fallback = self.fallback in names
+        changed = len(kept) < len(self.rules) or is_fallback
+        self.rules = kept
+        if is_fallback:
+            self.fallback = None
+        return changed
+
     def to_dict(self) -> dict:
         return {
             "enabled": self.enabled,

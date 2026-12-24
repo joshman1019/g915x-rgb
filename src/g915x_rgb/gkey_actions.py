@@ -89,6 +89,12 @@ def rename_profile_target(actions: dict[int, dict], old: str, new: str) -> bool:
     return changed
 
 
+def keys_switching_to(actions: dict[int, dict], profiles: set[str]) -> list[int]:
+    """The addresses of the G keys that switch to one of these profiles."""
+    return sorted(address for address in actions
+                  if get_profile_switch_target(actions, address) in profiles)
+
+
 def get_profile_switch_target(
     actions: dict[int, dict], address: int
 ) -> str | None:

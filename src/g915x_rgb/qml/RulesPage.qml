@@ -39,8 +39,10 @@ ColumnLayout {
                 onEditingFinished: if (text !== rule.modelData.pattern) root.editor.updateRule(rule.index, "class_regex", text)
             }
             QQC2.ComboBox {
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 9    // fits "Choose a profile"
                 model: root.names
                 currentIndex: root.names.indexOf(rule.modelData.profile)
+                displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
                 Accessible.name: qsTr("Profile")
                 onActivated: root.editor.updateRule(rule.index, "profile", currentText)
             }

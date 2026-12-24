@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from g915x_rgb.auto_switch import AutoSwitchRules
+from g915x_rgb.gkey_actions import load_gkey_actions
 from g915x_rgb.keyboard_layout import KEY_GROUPS
-from g915x_rgb.profile import load_all_profiles
+from g915x_rgb.profile import Profile, load_all_profiles
 
 pytest.importorskip("PySide6.QtWidgets")
 
@@ -108,6 +110,67 @@ def test_rename_save_and_delete(editor):
     assert [p.name for p in load_all_profiles()] == ["Two"]
     editor.deleteProfile()
     assert [p.name for p in load_all_profiles()] == ["Two"]
+
+
+def test_deleting_a_profile_clears_what_points_to_it(editor):
+    editor.addRule("konsole", "One")
+    editor.addRule("steam", "Two")
+    editor.setFallback("One")
+    editor.setGKeyAction(0xB4, "switch_profile", "One")
+    editor.setGKeyAction(0xB5, "switch_profile", "Two")
+    editor.setGKeyAction(0xB6, "text", "One")
+    editor.setOption("lock_action", "profile")
+    editor.setOption("lock_profile", "One")
+    assert editor.profileUses() == {
+        "rules": ["konsole"], "gkeys": ["G1"], "fallback": True, "lock": True}
+
+    editor.deleteProfile()
+    saved = AutoSwitchRules.load()
+    assert [(r.class_regex, r.profile) for r in saved.rules] == [("steam", "Two")]
+    assert saved.fallback is None
+    assert load_gkey_actions() == {0xB5: {"type": "switch_profile", "target": "Two"},
+                                   0xB6: {"type": "text", "text": "One"}}
+    assert (editor.options["lock_action"], editor.options["lock_profile"]) == ("off", "")
+    assert editor._daemon.calls[-1] == ("apply", "Two", "")
+
+
+def test_deleting_an_unused_profile_changes_nothing_else(editor):
+    editor.addRule("steam", "Two")
+    editor.setGKeyAction(0xB5, "switch_profile", "Two")
+    editor.setOption("lock_profile", "Two")
+    assert editor.profileUses() == {
+        "rules": [], "gkeys": [], "fallback": False, "lock": False}
+    editor._daemon.calls.clear()
+    editor.deleteProfile()
+    assert editor._daemon.calls == [("apply", "Two", "")]
+
+
+def test_deleting_a_renamed_profile_clears_its_saved_name(editor):
+    editor.addRule("konsole", "One")
+    editor.renameProfile("Unsaved name")
+    editor.setGKeyAction(0xB4, "switch_profile", "Unsaved name")
+    editor.deleteProfile()
+    assert AutoSwitchRules.load().rules == [] and load_gkey_actions() == {}
+
+
+def test_a_failed_deletion_changes_nothing(editor, monkeypatch):
+    def refuse(_profile):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Profile, "delete", refuse)
+    editor.addRule("konsole", "One")
+    editor.deleteProfile()
+    assert editor.profile["name"] == "One"
+    assert [r.profile for r in AutoSwitchRules.load().rules] == ["One"]
+
+
+def test_deleting_shows_the_next_profile_with_its_unsaved_edits(editor):
+    editor.selectProfile(1)
+    editor.setEffect("ambient", "name", "fire")
+    editor.selectProfile(0)
+    editor.deleteProfile()
+    assert editor.profile["name"] == "Two"
+    assert editor._daemon.calls[-1][0] == "preview"
 
 
 def test_new_profiles_get_free_names(editor):
