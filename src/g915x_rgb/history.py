@@ -29,6 +29,11 @@ class History:
         """The name in the profile's file, or None if it was never saved."""
         return self._saved.get(id(p), {}).get("name")
 
+    def saved_version(self, p: Profile) -> Profile | None:
+        """The profile as last saved, or None if it never was."""
+        data = self._saved.get(id(p))
+        return Profile.from_dict(data) if data else None
+
     def begin(self, p: Profile, what: str) -> None:
         """Record an undo step; rapid edits of one control share a step."""
         key, now = f"{id(p)}:{what}", time.monotonic()

@@ -48,9 +48,16 @@ class GKeysEditor(QObject):
         if rename_profile_target(actions, old, new):
             self._store(actions)
 
-    def forget_profiles(self, names: set[str]) -> None:
-        if gone := keys_switching_to(self._actions, names):
+    def forget_profiles(self, names: set[str]) -> Callable[[], None]:
+        """Clear keys that switch to these profiles; call the result to bring them back."""
+        gone = {a: self._actions[a] for a in keys_switching_to(self._actions, names)}
+        if gone:
             self._store({a: action for a, action in self._actions.items() if a not in gone})
+
+        def restore() -> None:
+            if gone:
+                self._store({**gone, **self._actions})      # keys assigned since stay
+        return restore
 
     def keys_for(self, names: set[str]) -> list[str]:
         """The G keys that switch to one of these profiles."""

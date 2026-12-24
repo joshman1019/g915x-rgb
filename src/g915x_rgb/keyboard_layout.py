@@ -214,6 +214,25 @@ for key in G915X_KEYS:
 # All valid key addresses
 ALL_ADDRESSES: list[int] = [k.address for k in G915X_KEYS]
 
+
+def neighbor(key: KeyDef, dx: int, dy: int) -> KeyDef:
+    """The closest key in a direction that lines up with this one, or the key itself."""
+    def middle(k: KeyDef) -> tuple[float, float]:
+        return k.x + k.w / 2, k.y + k.h / 2
+
+    x, y = middle(key)
+    found = []
+    for k in G915X_KEYS:
+        ox, oy = middle(k)
+        if dx:
+            ahead, aside, reach = (ox - x) * dx, abs(oy - y), (k.h + key.h) / 2
+        else:
+            ahead, aside, reach = (oy - y) * dy, abs(ox - x), (k.w + key.w) / 2
+        if ahead > 0.01 and aside < reach - 0.01:
+            found.append((ahead, aside, k))
+    return min(found, key=lambda f: f[:2])[2] if found else key
+
+
 # Layout bounds for rendering
 LAYOUT_WIDTH = NUM_X + 4.0
 LAYOUT_HEIGHT = ROW_5 + 1.0 - ROW_TOP

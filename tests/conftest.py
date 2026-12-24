@@ -29,6 +29,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(gkey_actions, "GKEYS_PATH", tmp_path / "gkeys.json")
     monkeypatch.setattr(login, "MARKER_PATH", tmp_path / "login")
     monkeypatch.setattr(profile, "PROFILES_DIR", tmp_path / "profiles")
+    monkeypatch.setattr(profile, "ORDER_PATH", tmp_path / "profile_order.json")
     monkeypatch.setattr(auto, "RULES_PATH", tmp_path / "auto_switch.json")
     return tmp_path
 

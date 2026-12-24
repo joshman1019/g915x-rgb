@@ -76,12 +76,13 @@ Microphone Mute and Touchpad Toggle, so KDE may already act on them.
 
 Settings live in `~/.config/g915x-rgb/`:
 
-| File               | Holds                                                                 |
-| ------------------ | --------------------------------------------------------------------- |
-| `profiles/`        | One JSON file per profile                                             |
-| `auto_switch.json` | Application rules and the fallback profile                            |
-| `gkeys.json`       | G-key actions                                                         |
-| `config.json`      | Device options, the last chosen profile and Plasma's G-key permission |
+| File                 | Holds                                                                 |
+| -------------------- | --------------------------------------------------------------------- |
+| `profiles/`          | One JSON file per profile                                             |
+| `profile_order.json` | The order of the profiles                                             |
+| `auto_switch.json`   | Application rules and the fallback profile                            |
+| `gkeys.json`         | G-key actions                                                         |
+| `config.json`        | Device options, the last chosen profile and Plasma's G-key permission |
 
 ## Logs
 
