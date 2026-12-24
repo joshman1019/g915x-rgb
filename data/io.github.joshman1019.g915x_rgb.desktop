@@ -3,6 +3,6 @@ Type=Application
 Name=G915 X Lighting
 Comment=Lighting for the Logitech G915 X keyboard
 Exec=g915x-rgb
-Icon=input-keyboard
+Icon=io.github.joshman1019.g915x_rgb
 Categories=Qt;KDE;Settings;HardwareSettings;
 Keywords=keyboard;rgb;logitech;g915;lighting;

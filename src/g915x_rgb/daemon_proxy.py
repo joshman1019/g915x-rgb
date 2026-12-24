@@ -30,6 +30,9 @@ class DaemonProxy(QObject):
         self._bus.connect(NAME, PATH, NAME, "StatusChanged", self, SLOT("_status(QString)"))
         self._bus.connect(NAME, PATH, NAME, "ProfileSwitched", self,
                           SLOT("_switched(QString,QString)"))
+        self.refresh()
+
+    def refresh(self) -> None:
         self._call("GetStatus", done=lambda r: self._status(r[0]))
 
     def _call(self, method: str, *args, done=None, target=(NAME, PATH, NAME), timeout=-1) -> None:

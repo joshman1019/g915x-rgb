@@ -25,6 +25,7 @@ ColumnLayout {
 
     Panel {
         title: qsTr("Keyboard")
+        actions: QQC2.Button { text: qsTr("Set up…"); icon.name: "configure"; onClicked: root.editor.setup.open() }
         Setting {
             label: qsTr("Connection")
             QQC2.Label {

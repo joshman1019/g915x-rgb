@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("PySide6.QtQuick")
@@ -9,6 +11,7 @@ from PySide6.QtCore import QObject, QPoint, Qt  # noqa: E402
 from PySide6.QtQml import QQmlExpression, qmlContext  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+from g915x_rgb import login_service, setup  # noqa: E402
 from g915x_rgb.app import load_interface  # noqa: E402
 from g915x_rgb.keyboard_layout import G915X_KEYS  # noqa: E402
 
@@ -192,4 +195,34 @@ def test_choosing_a_profile_leaves_the_settings_for_all_profiles(interface, edit
                      middle(window, "profileList.itemAtIndex(1)"))
     assert editor.profile["name"] == "Two"
     assert editor.screen.page == "colors"
+    assert warnings == []
+
+
+def test_the_setup_window_offers_what_is_missing(interface, editor, monkeypatch):
+    window, warnings = interface
+    access, commands = ["denied"], []
+    monkeypatch.setattr(setup, "key_access", lambda: access[0])
+    for module in (setup, login_service):
+        monkeypatch.setattr(module, "run", lambda _parent, *command: commands.append(command[:2]))
+    monkeypatch.setattr(setup, "RULE_SOURCE", Path(__file__))
+    monkeypatch.setattr(setup, "RULE_PATH", Path("/nonexistent"))
+
+    editor._daemon.status.emit({"error": "gone"})
+    assert not evaluate(window, "setupDialog.visible")
+    editor.setup.open()
+    QTest.qWait(300)                            # until it has finished opening
+    turn_on, allow = (window.findChild(QObject, name) for name in ("turnOn", "allowKeys"))
+    for button in (turn_on, allow):
+        assert button.property("visible")
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, middle(button, "this"))
+    assert [program for program, _args in commands] == ["systemctl", "pkexec"]
+
+    editor._daemon.status.emit({"connected": True})
+    assert turn_on.property("visible")          # running, but not at login
+    editor.login._enabled = True
+    editor.login.changed.emit()
+    access[0] = "allowed"
+    editor.setup.refresh()
+    assert not turn_on.property("visible") and not allow.property("visible")
+    evaluate(window, "setupDialog.close()")
     assert warnings == []

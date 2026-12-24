@@ -1,9 +1,7 @@
 post_install() {
   cat <<'EOF'
-Reconnect the keyboard so the new device rule applies, then run as your user:
-  systemctl --user daemon-reload
-  systemctl --user enable --now g915x-rgb.service
-Typing effects and the G keys need an optional rule; see /usr/share/doc/g915x-rgb/README.md
+Reconnect the keyboard so the new device rule applies, then open "G915 X Lighting".
+It turns on the lighting service and helps with the rest of the setup.
 EOF
 }
 

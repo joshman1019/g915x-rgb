@@ -36,7 +36,7 @@ def main() -> int:
     app.setApplicationName("g915x-rgb")
     app.setApplicationDisplayName("G915 X Lighting")
     app.setDesktopFileName(APP_ID)
-    app.setWindowIcon(QIcon.fromTheme("input-keyboard"))
+    app.setWindowIcon(QIcon.fromTheme(APP_ID, QIcon.fromTheme("input-keyboard")))
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     ticker = QTimer(interval=500)       # lets Python see Ctrl+C
     ticker.timeout.connect(lambda: None)

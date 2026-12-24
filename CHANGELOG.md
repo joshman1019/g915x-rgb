@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- A setup window on the first run turns on the lighting service, checks the
+  keyboard, and can allow or stop allowing typing effects and G keys to read
+  key presses. **Set up…** on the Device page opens it again.
+- The app has its own icon.
+
 ### Changed
 
 - The on-screen keyboard looks like the real G915 X, and is shown on the

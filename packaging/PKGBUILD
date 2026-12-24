@@ -1,16 +1,17 @@
 # Maintainer: Joshua Santiago <joshman1019 at gmail dot com>
 pkgname=g915x-rgb-git
-pkgver=r72.bbd7275
+pkgver=r76.a8ddf78
 pkgrel=1
 pkgdesc="Lighting control for the Logitech G915 X keyboard"
 arch=('any')
 url="https://github.com/joshman1019/g915x-rgb"
 license=('MIT')
-depends=('glib2' 'python' 'python-dbus' 'python-gobject' 'pyside6' 'qt6-declarative'
+depends=('glib2' 'hicolor-icon-theme' 'python' 'python-dbus' 'python-gobject' 'pyside6' 'qt6-declarative'
          'kirigami' 'qqc2-desktop-style' 'kdeclarative' 'libei' 'libxkbcommon')
 makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 checkdepends=('python-pytest' 'python-evdev')
 optdepends=('python-evdev: typing effects and G keys'
+            'polkit: allow typing effects and G keys from the setup window'
             'xdg-desktop-portal-kde: G keys that press keys or type text')
 provides=('g915x-rgb')
 conflicts=('g915x-rgb')
@@ -45,6 +46,8 @@ package() {
     "$pkgdir/usr/share/dbus-1/services/org.g915xrgb.Controller.service"
   install -Dm644 data/io.github.joshman1019.g915x_rgb.desktop \
     "$pkgdir/usr/share/applications/io.github.joshman1019.g915x_rgb.desktop"
+  install -Dm644 data/io.github.joshman1019.g915x_rgb.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.joshman1019.g915x_rgb.svg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/g915x-rgb/README.md"
   install -Dm644 data/70-g915x-typing.rules "$pkgdir/usr/share/doc/g915x-rgb/70-g915x-typing.rules"

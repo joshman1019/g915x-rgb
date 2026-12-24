@@ -19,7 +19,12 @@ GridLayout {
         Layout.columnSpan: root.columns
         visible: root.reactive.effect !== "" && root.editor.status.typing_available === false
         type: Kirigami.MessageType.Warning
-        text: qsTr("The service cannot read this keyboard's key presses, so typing effects will not appear. See /usr/share/doc/g915x-rgb for how to allow it.")
+        text: qsTr("The service cannot read this keyboard's key presses, so typing effects will not appear.")
+        actions: Kirigami.Action {
+            text: qsTr("Set up…")
+            icon.name: "configure"
+            onTriggered: root.editor.setup.open()
+        }
     }
     Panel {
         title: qsTr("When a key is pressed")

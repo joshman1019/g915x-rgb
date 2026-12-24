@@ -25,15 +25,14 @@ cd g915x-rgb/packaging
 makepkg -si
 ```
 
-Reconnect the keyboard, then:
+Reconnect the keyboard, then open **G915 X Lighting** from the application
+menu. The first time, a setup window turns on the lighting service, checks the
+keyboard and offers the optional permission below. To open it again, choose
+**Set up…** on the **Device** page.
 
-```bash
-systemctl --user enable --now g915x-rgb.service
-```
-
-Open **G915 X Lighting** from the application menu, or apply a saved profile
-with `g915x-rgb-apply "Profile name"`. The **Device** page can also start the
-lighting at login.
+Without the setup window, start the service with
+`systemctl --user enable --now g915x-rgb.service`. To apply a saved profile
+from a terminal, use `g915x-rgb-apply "Profile name"`.
 
 ## Permissions
 
@@ -41,8 +40,11 @@ The package lets the logged-in user reach only the keyboard's lighting
 interface, which does not carry key presses. No group membership is needed.
 
 Typing effects and the G keys do need key presses. To allow them, install
-`python-evdev` and copy the optional rule, knowing that it lets every program
-you run read this keyboard:
+`python-evdev` and choose **Allow** in the setup window, knowing that it lets
+every program you run read this keyboard, including passwords you type. The
+same window can take the permission back.
+
+**Allow** copies an optional device rule. To do it yourself:
 
 ```bash
 sudo cp /usr/share/doc/g915x-rgb/70-g915x-typing.rules /etc/udev/rules.d/
@@ -84,7 +86,7 @@ Settings live in `~/.config/g915x-rgb/`:
 | `profile_order.json` | The order of the profiles                                             |
 | `auto_switch.json`   | Application rules and the fallback profile                            |
 | `gkeys.json`         | G-key actions                                                         |
-| `config.json`        | Device options, the last chosen profile and Plasma's G-key permission |
+| `config.json`        | Device options, the last chosen profile, Plasma's G-key permission and whether setup is done |
 
 ## Logs
 
