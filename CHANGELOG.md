@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The on-screen keyboard looks like the real G915 X, and is shown on the
+  G keys page too.
+- G keys, App rules and Device moved to the sidebar, because they apply to
+  every profile. Colors, Effects and Typing are the tabs of a profile.
+- Click a G key on the picture or in the list to choose what it does.
+- Settings are grouped into panels on every page.
+- Duplicate, Rename and Delete are in a menu above the profile list.
+
 ## 0.4.0 (2026-12-23)
 
 ### Added

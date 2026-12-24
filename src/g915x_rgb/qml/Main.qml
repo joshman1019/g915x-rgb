@@ -9,8 +9,15 @@ Kirigami.ApplicationWindow {
     id: window
 
     required property var editor
+    // The first three belong to the profile; the rest apply whichever profile is on.
     readonly property var pages: ["colors", "effects", "typing", "gkeys", "rules", "device"]
     property int page: 0
+    readonly property bool editingProfile: page < 3
+    readonly property var settings: [
+        { page: 3, text: qsTr("G keys"), icon: "input-gaming" },
+        { page: 4, text: qsTr("App rules"), icon: "preferences-system-windows" },
+        { page: 5, text: qsTr("Device"), icon: "configure" }
+    ]
     property bool closing: false
 
     title: editor.profile.name
@@ -36,12 +43,13 @@ Kirigami.ApplicationWindow {
 
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
     pageStack.initialPage: Kirigami.Page {
-        title: window.editor.profile.dirty ? qsTr("%1 (unsaved)").arg(window.editor.profile.name) : window.editor.profile.name
+        title: !window.editingProfile ? window.settings[window.page - 3].text
+            : window.editor.profile.dirty ? qsTr("%1 (unsaved)").arg(window.editor.profile.name) : window.editor.profile.name
         padding: 0
         actions: [
-            Kirigami.Action { text: qsTr("Undo"); icon.name: "edit-undo"; shortcut: StandardKey.Undo; enabled: window.editor.profile.canUndo; onTriggered: window.editor.undo() },
-            Kirigami.Action { text: qsTr("Redo"); icon.name: "edit-redo"; shortcut: StandardKey.Redo; enabled: window.editor.profile.canRedo; onTriggered: window.editor.redo() },
-            Kirigami.Action { text: qsTr("Save"); icon.name: "document-save"; shortcut: StandardKey.Save; enabled: window.editor.profile.dirty; onTriggered: window.editor.save() }
+            Kirigami.Action { visible: window.editingProfile; text: qsTr("Undo"); icon.name: "edit-undo"; shortcut: StandardKey.Undo; enabled: window.editor.profile.canUndo; onTriggered: window.editor.undo() },
+            Kirigami.Action { visible: window.editingProfile; text: qsTr("Redo"); icon.name: "edit-redo"; shortcut: StandardKey.Redo; enabled: window.editor.profile.canRedo; onTriggered: window.editor.redo() },
+            Kirigami.Action { visible: window.editingProfile; text: qsTr("Save"); icon.name: "document-save"; shortcut: StandardKey.Save; enabled: window.editor.profile.dirty; onTriggered: window.editor.save() }
         ]
 
         RowLayout {
@@ -62,9 +70,18 @@ Kirigami.ApplicationWindow {
                         Layout.margins: Kirigami.Units.smallSpacing
                         Kirigami.Heading { Layout.fillWidth: true; Layout.leftMargin: Kirigami.Units.smallSpacing; level: 4; text: qsTr("Profiles") }
                         ProfileButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: window.editor.addProfile() }
-                        ProfileButton { icon.name: "edit-copy"; text: qsTr("Duplicate profile"); onClicked: window.editor.duplicateProfile() }
-                        ProfileButton { icon.name: "edit-rename"; text: qsTr("Rename profile"); onClicked: renameDialog.open() }
-                        ProfileButton { icon.name: "edit-delete"; text: qsTr("Delete profile"); enabled: window.editor.profiles.length > 1; onClicked: deleteDialog.open() }
+                        ProfileButton {
+                            icon.name: "overflow-menu"
+                            text: qsTr("More for this profile")
+                            down: pressed || profileMenu.visible
+                            onClicked: profileMenu.popup(this, 0, height)
+                            QQC2.Menu {
+                                id: profileMenu
+                                QQC2.MenuItem { icon.name: "edit-copy"; text: qsTr("Duplicate"); onTriggered: window.editor.duplicateProfile() }
+                                QQC2.MenuItem { icon.name: "edit-rename"; text: qsTr("Rename…"); onTriggered: renameDialog.open() }
+                                QQC2.MenuItem { icon.name: "edit-delete"; text: qsTr("Delete…"); enabled: window.editor.profiles.length > 1; onTriggered: deleteDialog.open() }
+                            }
+                        }
                     }
                     QQC2.ScrollView {
                         Layout.fillWidth: true
@@ -93,12 +110,14 @@ Kirigami.ApplicationWindow {
                                 required property var modelData
                                 required property int index
                                 width: ListView.view.width
-                                highlighted: index === window.editor.profile.index
+                                highlighted: window.editingProfile && index === window.editor.profile.index
                                 Accessible.name: modelData.name
                                 focusPolicy: Qt.NoFocus     // the list has it, and survives changes
                                 onClicked: {
                                     profileList.forceActiveFocus();
                                     window.editor.selectProfile(index);
+                                    if (!window.editingProfile)
+                                        window.page = 0;
                                 }
                                 z: dragging.active ? 1 : 0
                                 transform: Translate {
@@ -127,6 +146,7 @@ Kirigami.ApplicationWindow {
                                 contentItem: ColumnLayout {
                                     QQC2.Label {
                                         Layout.fillWidth: true
+                                        font.bold: row.index === window.editor.profile.index
                                         text: row.modelData.dirty ? row.modelData.name + " *" : row.modelData.name
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
@@ -147,6 +167,20 @@ Kirigami.ApplicationWindow {
                             }
                         }
                     }
+                    Kirigami.Separator { Layout.fillWidth: true }
+                    Kirigami.Heading { Layout.margins: Kirigami.Units.largeSpacing; Layout.bottomMargin: Kirigami.Units.smallSpacing; level: 4; text: qsTr("All profiles") }
+                    Repeater {
+                        model: window.settings
+                        delegate: QQC2.ItemDelegate {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: modelData.text
+                            icon.name: modelData.icon
+                            highlighted: window.page === modelData.page
+                            onClicked: window.page = modelData.page
+                        }
+                    }
+                    Kirigami.Separator { Layout.fillWidth: true; Layout.topMargin: Kirigami.Units.smallSpacing }
                     QQC2.Label {
                         Layout.margins: Kirigami.Units.largeSpacing
                         color: Kirigami.Theme.disabledTextColor
@@ -167,34 +201,31 @@ Kirigami.ApplicationWindow {
                 spacing: 0
 
                 QQC2.TabBar {
+                    visible: window.editingProfile
                     Layout.fillWidth: true
-                    currentIndex: window.page
-                    onCurrentIndexChanged: window.page = currentIndex
-                    QQC2.TabButton { text: qsTr("Colors"); icon.name: "color-management" }
-                    QQC2.TabButton { text: qsTr("Effects"); icon.name: "media-playback-start" }
-                    QQC2.TabButton { text: qsTr("Typing"); icon.name: "input-keyboard" }
-                    QQC2.TabButton { text: qsTr("G keys"); icon.name: "input-gaming" }
-                    QQC2.TabButton { text: qsTr("App rules"); icon.name: "preferences-system-windows" }
-                    QQC2.TabButton { text: qsTr("Device"); icon.name: "configure" }
+                    // Not set while hidden, so the last profile page stays marked.
+                    Binding on currentIndex { when: window.editingProfile; value: window.page; restoreMode: Binding.RestoreNone }
+                    QQC2.TabButton { text: qsTr("Colors"); icon.name: "color-management"; onClicked: window.page = 0 }
+                    QQC2.TabButton { text: qsTr("Effects"); icon.name: "media-playback-start"; onClicked: window.page = 1 }
+                    QQC2.TabButton { text: qsTr("Typing"); icon.name: "input-keyboard"; onClicked: window.page = 2 }
                 }
                 KeyboardView {
                     id: keyboard
                     editor: window.editor
-                    visible: window.page < 3
-                    showSelection: window.page === 0
+                    visible: window.page < 4
+                    choosing: window.page === 0 ? "keys" : window.page === 3 ? "gkeys" : ""
                     Layout.fillWidth: true
                     Layout.margins: Kirigami.Units.largeSpacing
                     Layout.maximumHeight: window.height * 0.5
                     Layout.preferredHeight: implicitHeight
                 }
-                Kirigami.Separator { Layout.fillWidth: true; visible: window.page < 3 }
                 QQC2.ScrollView {
                     id: scroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
-                    leftPadding: Kirigami.Units.gridUnit
-                    rightPadding: Kirigami.Units.gridUnit
+                    leftPadding: Kirigami.Units.largeSpacing
+                    rightPadding: Kirigami.Units.largeSpacing + effectiveScrollBarWidth
                     topPadding: Kirigami.Units.largeSpacing
                     bottomPadding: Kirigami.Units.largeSpacing
 

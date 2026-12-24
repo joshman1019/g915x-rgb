@@ -10,7 +10,7 @@ from PySide6.QtCore import (
 )
 
 from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig, _lerp, _scale_frame
-from .keyboard_layout import G915X_KEYS, LAYOUT_HEIGHT, LAYOUT_WIDTH
+from .keyboard_layout import G915X_KEYS, LAYOUT_HEIGHT, LAYOUT_WIDTH, ROW_TOP
 from .profile import Profile, _rgb_to_hex
 from .reactive import ReactiveOverlay
 
@@ -131,5 +131,6 @@ class ScreenKeyboard(QObject):
 
     keys = Property(QObject, lambda self: self.model, constant=True)
     layoutWidth = Property(float, lambda self: LAYOUT_WIDTH, constant=True)
+    layoutTop = Property(float, lambda self: ROW_TOP, constant=True)
     layoutHeight = Property(float, lambda self: LAYOUT_HEIGHT, constant=True)
     playing = Property(bool, lambda self: self._playing, notify=playingChanged)
