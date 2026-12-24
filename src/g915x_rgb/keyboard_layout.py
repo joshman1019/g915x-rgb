@@ -35,16 +35,16 @@ G_COL = 0.0         # G-key column start X
 MAIN_X = 1.25       # Main keyboard area start X (after G-keys + small gap)
 
 # Standard ANSI spacing
-NAV_X = MAIN_X + 15.5   # Nav cluster (0.5u gap after main 15u)
-NUM_X = NAV_X + 3.5     # Numpad (0.5u gap after nav 3u)
+NAV_X = MAIN_X + 15.35  # Nav cluster
+NUM_X = NAV_X + 3.35    # Numpad
 
-ROW_TOP = -0.85     # Top row Y (logo, G6-G9, backlight — above function row)
+ROW_TOP = -1.1      # Top row Y (logo, G6-G9, backlight — above function row)
 ROW_F = 0.0         # Function row Y
-ROW_1 = 1.5         # Number row Y (1.5u gap = visual separation)
-ROW_2 = 2.5
-ROW_3 = 3.5
-ROW_4 = 4.5
-ROW_5 = 5.5
+ROW_1 = 1.25        # Number row Y (a small gap below the function row)
+ROW_2 = 2.25
+ROW_3 = 3.25
+ROW_4 = 4.25
+ROW_5 = 5.25
 
 G915X_KEYS: list[KeyDef] = [
     # === G-Keys ===
@@ -55,23 +55,23 @@ G915X_KEYS: list[KeyDef] = [
     KeyDef("G4", 0xB7, G_COL, ROW_4, w=G_W, group="gkeys"),
     KeyDef("G5", 0xB8, G_COL, ROW_5, w=G_W, group="gkeys"),
     # G6-G9: horizontal row above F1-F4
-    KeyDef("G6", 0xB9, MAIN_X + 2.15, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
-    KeyDef("G7", 0xBA, MAIN_X + 3.15, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
-    KeyDef("G8", 0xBB, MAIN_X + 4.15, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
-    KeyDef("G9", 0xBC, MAIN_X + 5.15, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
+    KeyDef("G6", 0xB9, MAIN_X + 1.9, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
+    KeyDef("G7", 0xBA, MAIN_X + 2.85, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
+    KeyDef("G8", 0xBB, MAIN_X + 3.8, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
+    KeyDef("G9", 0xBC, MAIN_X + 4.75, ROW_TOP, w=0.7, h=0.7, group="gkeys"),
 
     # === Function row ===
     KeyDef("Esc",  _hid(0x29), MAIN_X, ROW_F, group="functions"),
 
-    KeyDef("F1",   _hid(0x3A), MAIN_X + 2.0, ROW_F, group="fkeys"),
-    KeyDef("F2",   _hid(0x3B), MAIN_X + 3.0, ROW_F, group="fkeys"),
-    KeyDef("F3",   _hid(0x3C), MAIN_X + 4.0, ROW_F, group="fkeys"),
-    KeyDef("F4",   _hid(0x3D), MAIN_X + 5.0, ROW_F, group="fkeys"),
+    KeyDef("F1",   _hid(0x3A), MAIN_X + 1.65, ROW_F, group="fkeys"),
+    KeyDef("F2",   _hid(0x3B), MAIN_X + 2.65, ROW_F, group="fkeys"),
+    KeyDef("F3",   _hid(0x3C), MAIN_X + 3.65, ROW_F, group="fkeys"),
+    KeyDef("F4",   _hid(0x3D), MAIN_X + 4.65, ROW_F, group="fkeys"),
 
-    KeyDef("F5",   _hid(0x3E), MAIN_X + 6.5, ROW_F, group="fkeys"),
-    KeyDef("F6",   _hid(0x3F), MAIN_X + 7.5, ROW_F, group="fkeys"),
-    KeyDef("F7",   _hid(0x40), MAIN_X + 8.5, ROW_F, group="fkeys"),
-    KeyDef("F8",   _hid(0x41), MAIN_X + 9.5, ROW_F, group="fkeys"),
+    KeyDef("F5",   _hid(0x3E), MAIN_X + 6.35, ROW_F, group="fkeys"),
+    KeyDef("F6",   _hid(0x3F), MAIN_X + 7.35, ROW_F, group="fkeys"),
+    KeyDef("F7",   _hid(0x40), MAIN_X + 8.35, ROW_F, group="fkeys"),
+    KeyDef("F8",   _hid(0x41), MAIN_X + 9.35, ROW_F, group="fkeys"),
 
     KeyDef("F9",   _hid(0x42), MAIN_X + 11.0, ROW_F, group="fkeys"),
     KeyDef("F10",  _hid(0x43), MAIN_X + 12.0, ROW_F, group="fkeys"),
@@ -92,7 +92,7 @@ G915X_KEYS: list[KeyDef] = [
     KeyDef("Logo",  0xD2, G_COL, ROW_TOP + 0.1, w=1.0, h=0.5, group="logo"),
 
     # Backlight key (above F6)
-    KeyDef("Backlight", 0x99, MAIN_X + 7.65, ROW_TOP, w=0.7, h=0.7, group="functions", label="BL"),
+    KeyDef("Backlight", 0x99, MAIN_X + 7.5, ROW_TOP, w=0.7, h=0.7, group="functions", label="BL"),
 
     # === Row 1: Number row ===
     KeyDef("`",     _hid(0x35), MAIN_X, ROW_1, group="keys"),
@@ -145,7 +145,7 @@ G915X_KEYS: list[KeyDef] = [
     KeyDef("Num+",  _hid(0x57), NUM_X + 3.0, ROW_2, h=2.0, group="numeric", label="+"),
 
     # === Row 3: Caps Lock row ===
-    KeyDef("Caps",  _hid(0x39), MAIN_X, ROW_3, w=1.75, group="indicators"),
+    KeyDef("Caps",  _hid(0x39), MAIN_X, ROW_3, w=1.5, group="indicators"),
     KeyDef("A",     _hid(0x04), MAIN_X + 1.75, ROW_3, group="keys"),
     KeyDef("S",     _hid(0x16), MAIN_X + 2.75, ROW_3, group="keys"),
     KeyDef("D",     _hid(0x07), MAIN_X + 3.75, ROW_3, group="keys"),
@@ -185,14 +185,14 @@ G915X_KEYS: list[KeyDef] = [
     KeyDef("NumEnt", _hid(0x58), NUM_X + 3.0, ROW_4, h=2.0, group="numeric", label="Ent"),
 
     # === Row 5: Bottom row ===
-    KeyDef("LCtrl", 0x68, MAIN_X, ROW_5, w=1.25, group="modifiers", label="Ctrl"),
-    KeyDef("LGui",  0x6B, MAIN_X + 1.25, ROW_5, w=1.25, group="modifiers", label="Super"),
-    KeyDef("LAlt",  0x6A, MAIN_X + 2.5, ROW_5, w=1.25, group="modifiers", label="Alt"),
-    KeyDef("Space", _hid(0x2C), MAIN_X + 3.75, ROW_5, w=6.25, group="keys"),
-    KeyDef("RAlt",  0x6E, MAIN_X + 10.0, ROW_5, w=1.25, group="modifiers", label="Alt"),
-    KeyDef("Fn",    0x6F, MAIN_X + 11.25, ROW_5, w=1.25, group="modifiers"),
-    KeyDef("Menu",  _hid(0x65), MAIN_X + 12.5, ROW_5, w=1.25, group="modifiers"),
-    KeyDef("RCtrl", 0x6C, MAIN_X + 13.75, ROW_5, w=1.25, group="modifiers", label="Ctrl"),
+    KeyDef("LCtrl", 0x68, MAIN_X, ROW_5, w=1.5, group="modifiers", label="Ctrl"),
+    KeyDef("LGui",  0x6B, MAIN_X + 1.5, ROW_5, w=1.25, group="modifiers", label="Super"),
+    KeyDef("LAlt",  0x6A, MAIN_X + 2.75, ROW_5, w=1.25, group="modifiers", label="Alt"),
+    KeyDef("Space", _hid(0x2C), MAIN_X + 4.0, ROW_5, w=5.75, group="keys"),
+    KeyDef("RAlt",  0x6E, MAIN_X + 9.75, ROW_5, w=1.25, group="modifiers", label="Alt"),
+    KeyDef("Fn",    0x6F, MAIN_X + 11.0, ROW_5, w=1.25, group="modifiers"),
+    KeyDef("Menu",  _hid(0x65), MAIN_X + 12.25, ROW_5, w=1.25, group="modifiers"),
+    KeyDef("RCtrl", 0x6C, MAIN_X + 13.5, ROW_5, w=1.5, group="modifiers", label="Ctrl"),
 
     KeyDef("Left",  _hid(0x50), NAV_X, ROW_5, group="arrows"),
     KeyDef("Down",  _hid(0x51), NAV_X + 1.0, ROW_5, group="arrows"),

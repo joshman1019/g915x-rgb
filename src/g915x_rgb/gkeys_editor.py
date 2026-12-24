@@ -24,12 +24,15 @@ class GKeysEditor(QObject):
 
     changed = Signal()
     message = Signal(str)
+    currentChanged = Signal()
 
     def __init__(self, daemon, profile_names: Callable[[], Iterable[str]], parent=None) -> None:
         super().__init__(parent)
         self._daemon = daemon
         self._profile_names = profile_names
         self._actions = load_gkey_actions()
+        self._current = GKEY_ADDRESSES[0]
+        self.changed.connect(self.currentChanged)
 
     def _store(self, actions: dict[int, dict]) -> None:
         """Save these actions and use them, or keep the current ones if that fails."""
@@ -64,6 +67,13 @@ class GKeysEditor(QObject):
         return [KEY_BY_ADDRESS[a].name for a in keys_switching_to(self._actions, names)]
 
     # ---------- editing ----------
+    @Slot(int)
+    def select(self, address: int) -> None:
+        """Choose the G key to edit."""
+        if address in GKEY_ADDRESSES and address != self._current:
+            self._current = address
+            self.currentChanged.emit()
+
     @Slot(int, str, str)
     def setAction(self, address: int, action_type: str, value: str) -> None:
         """Assign a G key's action; an empty type removes it.
@@ -100,10 +110,12 @@ class GKeysEditor(QObject):
         if not QProcess.startDetached("systemsettings", ["kcm_keys"])[0]:
             self.message.emit("Could not open KDE's shortcut settings")
 
-    def _get_items(self):
-        return [{"address": a, "name": KEY_BY_ADDRESS[a].name,
-                 "type": self._actions.get(a, {}).get("type", ""),
-                 "value": action_value(self._actions.get(a))}
-                for a in GKEY_ADDRESSES]
+    def _describe(self, address: int) -> dict:
+        action = self._actions.get(address)
+        return {"address": address, "name": KEY_BY_ADDRESS[address].name,
+                "type": action["type"] if action else "", "value": action_value(action)}
 
-    items = Property("QVariantList", _get_items, notify=changed)
+    items = Property("QVariantList", lambda self: [self._describe(a) for a in GKEY_ADDRESSES],
+                     notify=changed)
+    current = Property("QVariantMap", lambda self: self._describe(self._current),
+                       notify=currentChanged)

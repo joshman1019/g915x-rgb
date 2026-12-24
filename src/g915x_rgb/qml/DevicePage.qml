@@ -1,9 +1,11 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-Kirigami.FormLayout {
+ColumnLayout {
     id: root
     required property var editor
     readonly property var status: editor.status
@@ -11,53 +13,86 @@ Kirigami.FormLayout {
     readonly property var minutes: [0, 1, 5, 15, 30]
     readonly property var lockActions: ["off", "keep", "profile"]
 
-    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: qsTr("Keyboard") }
-    QQC2.Label {
-        Kirigami.FormData.label: qsTr("Connection:")
-        text: root.status.error ? qsTr("The lighting service is not running")
-            : root.status.access_denied ? qsTr("Access denied. Reconnect the keyboard.")
-            : root.status.connected ? qsTr("Connected") : qsTr("Not connected")
+    spacing: Kirigami.Units.largeSpacing
+
+    // A setting's name on the left and its control on the right.
+    component Setting: RowLayout {
+        id: setting
+        property string label
+        Layout.fillWidth: true
+        QQC2.Label { Layout.fillWidth: true; text: setting.label; wrapMode: Text.Wrap }
     }
-    QQC2.Label {
-        Kirigami.FormData.label: qsTr("Battery:")
-        visible: root.hasBattery
-        text: (root.status.battery_percent ?? -1) < 0 ? qsTr("Unknown")
-            : root.status.battery_charging ? qsTr("%1%, charging").arg(root.status.battery_percent)
-            : qsTr("%1%").arg(root.status.battery_percent)
+
+    Panel {
+        title: qsTr("Keyboard")
+        Setting {
+            label: qsTr("Connection")
+            QQC2.Label {
+                text: root.status.error ? qsTr("The lighting service is not running")
+                    : root.status.access_denied ? qsTr("Access denied. Reconnect the keyboard.")
+                    : root.status.connected ? qsTr("Connected") : qsTr("Not connected")
+            }
+        }
+        Setting {
+            label: qsTr("Battery")
+            visible: root.hasBattery
+            QQC2.Label {
+                text: root.status.battery_charging ? qsTr("%1%, charging").arg(root.status.battery_percent)
+                                                   : qsTr("%1%").arg(root.status.battery_percent)
+            }
+        }
+        Setting {
+            label: qsTr("Show low battery on the G keys")
+            visible: root.hasBattery
+            QQC2.Switch {
+                Accessible.name: parent.label
+                checked: root.editor.options.battery_gkeys
+                onToggled: root.editor.setOption("battery_gkeys", checked)
+            }
+        }
     }
-    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: qsTr("Behavior") }
-    QQC2.CheckBox {
-        text: qsTr("Start lighting at login")
-        checked: root.editor.login.enabled
-        onToggled: root.editor.login.setEnabled(checked)
-    }
-    QQC2.ComboBox {
-        id: lockAction
-        Kirigami.FormData.label: qsTr("When the screen locks:")
-        model: [qsTr("Turn off the lighting"), qsTr("Keep the lighting"), qsTr("Show a profile")]
-        currentIndex: root.lockActions.indexOf(root.editor.options.lock_action)
-        onActivated: index => root.editor.setOption("lock_action", root.lockActions[index])
-    }
-    QQC2.ComboBox {
-        Kirigami.FormData.label: qsTr("Lock screen profile:")
-        visible: root.editor.options.lock_action === "profile"
-        Layout.minimumWidth: lockAction.implicitWidth
-        model: root.editor.profiles.map(p => p.name)
-        currentIndex: model.indexOf(root.editor.options.lock_profile)
-        displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
-        onActivated: root.editor.setOption("lock_profile", currentText)
-    }
-    QQC2.CheckBox {
-        visible: root.hasBattery
-        text: qsTr("Show low battery on the G keys")
-        checked: root.editor.options.battery_gkeys
-        onToggled: root.editor.setOption("battery_gkeys", checked)
-    }
-    QQC2.ComboBox {
-        Kirigami.FormData.label: qsTr("Dim when idle:")
-        enabled: root.status.idle_available !== false
-        model: root.minutes.map(m => m === 0 ? qsTr("Never") : m === 1 ? qsTr("After 1 minute") : qsTr("After %1 minutes").arg(m))
-        currentIndex: root.minutes.indexOf(root.editor.options.idle_minutes)
-        onActivated: index => root.editor.setOption("idle_minutes", root.minutes[index])
+    Panel {
+        title: qsTr("Lighting")
+        Setting {
+            label: qsTr("Start lighting at login")
+            QQC2.Switch {
+                Accessible.name: parent.label
+                checked: root.editor.login.enabled
+                onToggled: root.editor.login.setEnabled(checked)
+            }
+        }
+        Setting {
+            label: qsTr("When the screen locks")
+            QQC2.ComboBox {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                Accessible.name: parent.label
+                model: [qsTr("Turn off the lighting"), qsTr("Keep the lighting"), qsTr("Show a profile")]
+                currentIndex: root.lockActions.indexOf(root.editor.options.lock_action)
+                onActivated: index => root.editor.setOption("lock_action", root.lockActions[index])
+            }
+        }
+        Setting {
+            label: qsTr("Lock screen profile")
+            visible: root.editor.options.lock_action === "profile"
+            QQC2.ComboBox {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                Accessible.name: parent.label
+                model: root.editor.profiles.map(p => p.name)
+                currentIndex: model.indexOf(root.editor.options.lock_profile)
+                displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
+                onActivated: root.editor.setOption("lock_profile", currentText)
+            }
+        }
+        Setting {
+            label: qsTr("Dim when idle")
+            enabled: root.status.idle_available !== false
+            QQC2.ComboBox {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                Accessible.name: parent.label
+                model: root.minutes.map(m => m === 0 ? qsTr("Never") : m === 1 ? qsTr("After 1 minute") : qsTr("After %1 minutes").arg(m))
+                currentIndex: root.minutes.indexOf(root.editor.options.idle_minutes)
+                onActivated: index => root.editor.setOption("idle_minutes", root.minutes[index])
+            }
+        }
     }
 }

@@ -153,3 +153,43 @@ def test_keys_are_selected_with_the_mouse_and_arrow_keys(interface, editor):
     QTest.keyClick(window, Qt.Key_A, Qt.ControlModifier)
     assert selected() == set(names.values())
     assert warnings == []
+
+
+def test_a_g_key_is_chosen_on_the_keyboard_and_keeps_its_own_text(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("gkeys"))
+    editor.gkeys.setAction(0xB4, "text", "one")
+    QTest.qWait(50)
+    keyboard = evaluate(window, "keyboard.children[0]")
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+
+    def click(name):
+        index = [k.name for k in G915X_KEYS].index(name)
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
+                         middle(keyboard, f"caps.itemAt({index})"))
+
+    assert evaluate(page, "textField.text") == "one"
+    evaluate(page, "textField.forceActiveFocus()")
+    evaluate(page, "textField.text = 'changed'")
+    click("G3")                                 # leaving the field saves it for G1
+    assert editor.gkeys.current["name"] == "G3"
+    assert [item["value"] for item in editor.gkeys.items[:3]] == ["changed", "", ""]
+    assert evaluate(page, "typeBox.currentValue") == ""
+    click("A")                                  # not a G key
+    assert editor.gkeys.current["name"] == "G3"
+    click("G1")
+    assert evaluate(page, "typeBox.currentValue") == "text"
+    assert evaluate(page, "textField.text") == "changed"
+    assert warnings == []
+
+
+def test_choosing_a_profile_leaves_the_settings_for_all_profiles(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("device"))
+    QTest.qWait(50)
+    assert not window.property("editingProfile")
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
+                     middle(window, "profileList.itemAtIndex(1)"))
+    assert editor.profile["name"] == "Two"
+    assert editor.screen.page == "colors"
+    assert warnings == []

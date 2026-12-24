@@ -13,7 +13,7 @@ GridLayout {
     readonly property var covering: editor.effects.find(effect => effect.id === editor.profile.ambient.name)
 
     columns: width > Kirigami.Units.gridUnit * 36 ? 2 : 1
-    columnSpacing: Kirigami.Units.gridUnit * 2
+    columnSpacing: Kirigami.Units.largeSpacing
     rowSpacing: Kirigami.Units.largeSpacing
 
     Kirigami.InlineMessage {
@@ -29,11 +29,9 @@ GridLayout {
             onTriggered: root.editor.setEffect("ambient", "name", "")
         }
     }
-    ColumnLayout {
-        Layout.fillWidth: true
-        Layout.alignment: Qt.AlignTop
-        Layout.preferredWidth: 2
-        Kirigami.Heading { level: 3; text: qsTr("Select keys") }
+    Panel {
+        title: qsTr("Select keys")
+        Layout.preferredWidth: 3
         GridLayout {
             columns: 2
             Layout.fillWidth: true
@@ -64,22 +62,25 @@ GridLayout {
         }
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        Layout.alignment: Qt.AlignTop
-        Layout.preferredWidth: 1
+    Panel {
+        Layout.preferredWidth: 2
         enabled: root.editor.selection.count > 0
-        Kirigami.Heading {
-            level: 3
-            text: root.editor.selection.count === 0 ? qsTr("No keys selected")
-                : root.editor.selection.count === 1 ? qsTr("1 key selected")
-                : qsTr("%1 keys selected").arg(root.editor.selection.count)
-        }
-        Kirigami.FormLayout {
+        title: root.editor.selection.count === 0 ? qsTr("No keys selected")
+            : root.editor.selection.count === 1 ? qsTr("1 key selected")
+            : qsTr("%1 keys selected").arg(root.editor.selection.count)
+        actions: QQC2.Button { text: qsTr("Deselect"); icon.name: "edit-select-none"; onClicked: root.editor.clearSelection() }
+
+        // Each color, with the button that belongs to it.
+        GridLayout {
+            columns: 3
             Layout.fillWidth: true
+            columnSpacing: Kirigami.Units.largeSpacing
+
+            QQC2.Label { text: qsTr("Color") }
             ColorButton {
                 id: first
-                Kirigami.FormData.label: qsTr("Color:")
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 description: qsTr("Color")
                 value: root.editor.selection.color
                 onPicked: color => {
@@ -91,19 +92,27 @@ GridLayout {
                     function onSelectionChanged() { first.value = root.editor.selection.color; }
                 }
             }
+            QQC2.Button {
+                Layout.fillWidth: true
+                text: qsTr("Use group color")
+                icon.name: "edit-reset"
+                onClicked: root.editor.resetToGroup()
+            }
+
+            QQC2.Label { text: qsTr("Blend to") }
             ColorButton {
-                Kirigami.FormData.label: qsTr("Blend to:")
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 description: qsTr("Blend to")
                 value: root.second
                 onPicked: color => root.second = color
             }
-        }
-        Flow {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-            QQC2.Button { text: qsTr("Blend across"); icon.name: "color-gradient"; onClicked: root.editor.blend(first.value.toString(), root.second.toString()) }
-            QQC2.Button { text: qsTr("Use group color"); icon.name: "edit-reset"; onClicked: root.editor.resetToGroup() }
-            QQC2.Button { text: qsTr("Deselect"); icon.name: "edit-select-none"; onClicked: root.editor.clearSelection() }
+            QQC2.Button {
+                Layout.fillWidth: true
+                text: qsTr("Blend across")
+                icon.name: "color-gradient"
+                onClicked: root.editor.blend(first.value.toString(), root.second.toString())
+            }
         }
     }
 }

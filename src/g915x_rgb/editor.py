@@ -306,6 +306,8 @@ class Editor(QObject):
         """Select only this key, or add it to the selection or take it out."""
         if self._screen.page == "typing":
             self._screen.press(address)
+        elif self._screen.page == "gkeys":
+            self._gkeys.select(address)
         elif self._screen.page == "colors":
             self._cursor = KEY_BY_ADDRESS[address]
             self._select(self._keys.selection ^ {address} if add else {address})
