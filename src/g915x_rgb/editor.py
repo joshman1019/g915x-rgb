@@ -8,7 +8,7 @@ from collections.abc import Callable
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from .animation import _lerp, get_animation_choices
-from .config import get_last_profile, get_options
+from .config import get_last_profile, get_options, is_setup_done
 from .daemon_proxy import DaemonProxy
 from .gkeys_editor import GKeysEditor
 from .history import History
@@ -20,6 +20,7 @@ from .profile import (
 )
 from .rules_editor import RulesEditor
 from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
+from .setup import Setup
 from .transitions import get_transition_choices
 
 GROUP_LABELS = {
@@ -64,10 +65,14 @@ class Editor(QObject):
         self._gkeys = GKeysEditor(self._daemon, lambda: {p.name for p in self._profiles}, self)
         self._rules = RulesEditor(self._daemon, self)
         self._login = LoginService(self)
-        for part in (self._gkeys, self._rules, self._login):
-            part.message.connect(self.message)
+        self._login.started.connect(self._daemon.refresh)
 
         self._load_profiles()
+        # The service may have made the default profile before the first run.
+        first_run = not is_setup_done() and {p.name for p in self._profiles} <= {"Default"}
+        self._setup = Setup(first_run, self)
+        for part in (self._gkeys, self._rules, self._login, self._setup):
+            part.message.connect(self.message)
         self._login.query()
 
     # ---------- loading ----------
@@ -473,6 +478,7 @@ class Editor(QObject):
     gkeys = Property(QObject, lambda self: self._gkeys, constant=True)
     rules = Property(QObject, lambda self: self._rules, constant=True)
     login = Property(QObject, lambda self: self._login, constant=True)
+    setup = Property(QObject, lambda self: self._setup, constant=True)
     effects = Property("QVariantList", lambda self: [
         {"id": n, "label": n.capitalize(), "detail": d.split("—")[-1].strip()}
         for n, d in get_animation_choices()], constant=True)

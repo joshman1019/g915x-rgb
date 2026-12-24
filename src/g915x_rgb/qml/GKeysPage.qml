@@ -47,7 +47,12 @@ GridLayout {
         Layout.columnSpan: root.columns
         visible: root.editor.status.typing_available === false
         type: Kirigami.MessageType.Warning
-        text: qsTr("The service cannot read this keyboard's key presses, so the G keys will not work. See /usr/share/doc/g915x-rgb for how to allow it.")
+        text: qsTr("The service cannot read this keyboard's key presses, so the G keys will not work.")
+        actions: Kirigami.Action {
+            text: qsTr("Set up…")
+            icon.name: "configure"
+            onTriggered: root.editor.setup.open()
+        }
     }
     Kirigami.InlineMessage {
         Layout.fillWidth: true

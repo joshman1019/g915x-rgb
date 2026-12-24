@@ -294,6 +294,16 @@ Kirigami.ApplicationWindow {
         onDiscarded: { window.closing = true; window.close(); }
     }
 
+    SetupDialog {
+        id: setupDialog
+        editor: window.editor
+    }
+    Component.onCompleted: if (editor.setup.needed) setupDialog.open()
+
+    Connections {
+        target: window.editor.setup
+        function onOpenRequested() { setupDialog.open(); }
+    }
     Connections {
         target: window.editor
         function onMessage(text) { window.showPassiveNotification(text, "long"); }

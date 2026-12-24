@@ -54,6 +54,14 @@ def set_last_profile(profile_name: str) -> None:
         _update(last_profile=profile_name)
 
 
+def is_setup_done() -> bool:
+    return load_config().get("setup_done") is True
+
+
+def set_setup_done() -> None:
+    _update(setup_done=True)
+
+
 def get_portal_token() -> str:
     """The portal's restore token for typing macros, or "" if there is none."""
     token = load_config().get("portal_token")
