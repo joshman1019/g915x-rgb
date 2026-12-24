@@ -33,7 +33,7 @@ def test_the_main_window_lists_every_page(interface):
 def test_page_shows_without_warnings(interface, editor, page):
     window, warnings = interface
     window.setProperty("page", PAGES.index(page))
-    editor.rules.add("konsole", "Two")    # so the rules page has a row to draw
+    editor.rules.add("konsole", "", "Two")    # so the rules page has a row to draw
     QTest.qWait(50)
     assert editor.screen.page == page
     assert warnings == []
@@ -50,7 +50,7 @@ def test_deleting_says_what_else_changes(interface, editor):
     assert evaluate(window, "deleteDialog.effects.join('|')") == ""
     evaluate(window, "deleteDialog.close()")
 
-    editor.rules.add("konsole", "One")
+    editor.rules.add("konsole", "", "One")
     editor.gkeys.setAction(0xB4, "switch_profile", "One")
     evaluate(window, "deleteDialog.open()")
     assert evaluate(window, "deleteDialog.effects.join('|')") == (
@@ -69,4 +69,28 @@ def test_colors_page_offers_to_turn_off_a_covering_effect(interface, editor):
     evaluate(message, "actions[0].trigger()")
     assert editor.profile["ambient"]["name"] == ""
     assert not message.property("visible")
+    assert warnings == []
+
+
+def test_a_rule_edits_in_place_and_never_goes_empty(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("rules"))
+    editor.rules.add("konsole", "", "Two")
+    # An item inside the page, from where the page's own ids can be seen.
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+    row = evaluate(page, "rules.itemAt(0)")
+    assert row is not None
+
+    def finish(field, text):
+        """Type into a field of the rule and leave it; what it shows then."""
+        item = f"rules.itemAt(0).children[0].children[{field}]"
+        evaluate(page, f"{item}.text = '{text}'")
+        evaluate(page, f"{item}.editingFinished()")
+        return evaluate(page, f"{item}.text")
+
+    assert finish(0, "") == "konsole"           # nothing else to match: refused
+    assert finish(1, "vim") == "vim"
+    assert finish(0, "") == ""
+    assert finish(1, "") == "vim"
+    assert evaluate(page, "rules.itemAt(0)") == row
     assert warnings == []

@@ -9,7 +9,7 @@ No existing Linux tool (OpenRGB, g810-led, libratbag) supports the G915 X. This 
 - Per-key and group colors, with blends across a selection, undo and redo
 - 18 background effects, also usable once at login
 - Optional typing effects: Glow, Ripple, Starburst and Heat
-- Profiles that switch with the active application, with a fallback profile (KDE Plasma)
+- Profiles that switch with the active application or window title, with a fallback profile (KDE Plasma)
 - G keys that switch profiles, press shortcuts or type text (KDE Plasma)
 - Turns off or shows a chosen profile when the screen locks; can dim when idle
 - Optional low-battery warning on the G keys

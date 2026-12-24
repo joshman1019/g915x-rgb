@@ -98,7 +98,7 @@ def test_blend_spans_the_selection_and_resets(editor):
 
 
 def test_rename_save_and_delete(editor):
-    editor.rules.add("konsole", "One")
+    editor.rules.add("konsole", "", "One")
     editor.rules.setFallback("One")
     editor.setOption("lock_profile", "One")
     editor.renameProfile("Renamed")
@@ -115,8 +115,8 @@ def test_rename_save_and_delete(editor):
 
 
 def test_deleting_a_profile_clears_what_points_to_it(editor):
-    editor.rules.add("konsole", "One")
-    editor.rules.add("steam", "Two")
+    editor.rules.add("konsole", "", "One")
+    editor.rules.add("steam", "", "Two")
     editor.rules.setFallback("One")
     editor.gkeys.setAction(0xB4, "switch_profile", "One")
     editor.gkeys.setAction(0xB5, "switch_profile", "Two")
@@ -137,7 +137,7 @@ def test_deleting_a_profile_clears_what_points_to_it(editor):
 
 
 def test_deleting_an_unused_profile_changes_nothing_else(editor):
-    editor.rules.add("steam", "Two")
+    editor.rules.add("steam", "", "Two")
     editor.gkeys.setAction(0xB5, "switch_profile", "Two")
     editor.setOption("lock_profile", "Two")
     assert editor.profileUses() == {
@@ -148,7 +148,7 @@ def test_deleting_an_unused_profile_changes_nothing_else(editor):
 
 
 def test_deleting_a_renamed_profile_clears_its_saved_name(editor):
-    editor.rules.add("konsole", "One")
+    editor.rules.add("konsole", "", "One")
     editor.renameProfile("Unsaved name")
     editor.gkeys.setAction(0xB4, "switch_profile", "Unsaved name")
     editor.deleteProfile()
@@ -160,7 +160,7 @@ def test_a_failed_deletion_changes_nothing(editor, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(Profile, "delete", refuse)
-    editor.rules.add("konsole", "One")
+    editor.rules.add("konsole", "", "One")
     editor.deleteProfile()
     assert editor.profile["name"] == "One"
     assert [r.profile for r in AutoSwitchRules.load().rules] == ["One"]
@@ -240,3 +240,51 @@ def test_a_gkey_action_that_cannot_be_saved_is_not_used(editor, monkeypatch):
     editor.gkeys.setAction(180, "text", "lost")
     assert editor.gkeys.items[0]["value"] == "kept"
     assert editor._daemon.calls == [] and len(messages) == 1
+
+
+def saved_rules():
+    return [(r.class_regex, r.title_contains, r.profile) for r in AutoSwitchRules.load().rules]
+
+
+def shown_rules(editor):
+    model = editor.rules.items
+    return [tuple(model.data(model.index(row), role) for role in model.ROLES)
+            for row in range(model.rowCount())]
+
+
+def test_rules_match_applications_titles_or_both(editor):
+    editor.rules.add("konsole", "", "One")
+    editor.rules.add("", " vim ", "Two")
+    editor.rules.add("firefox", "YouTube", "One")
+    editor.rules.add(" ", "", "Two")            # matches nothing
+    assert saved_rules() == [("konsole", None, "One"), (None, "vim", "Two"),
+                             ("firefox", "YouTube", "One")]
+    assert shown_rules(editor)[1] == ("", "vim", "Two", "fade")
+
+
+def test_a_rule_keeps_something_to_match(editor):
+    editor.rules.add("konsole", "", "One")
+    assert not editor.rules.update(0, "class_regex", " ")
+    assert editor.rules.update(0, "title_contains", "vim")
+    assert editor.rules.update(0, "class_regex", "")
+    assert not editor.rules.update(0, "title_contains", "")
+    assert saved_rules() == [(None, "vim", "One")]
+
+
+def test_rules_can_be_reordered(editor):
+    from PySide6.QtTest import QAbstractItemModelTester
+    tester = QAbstractItemModelTester(     # noqa: F841 (checks every change)
+        editor.rules.items, QAbstractItemModelTester.FailureReportingMode.Fatal)
+    for name in ("a", "b", "c"):
+        editor.rules.add(name, "", "One")
+    editor.rules.move(0, 2)
+    assert [r[0] for r in saved_rules()] == ["b", "c", "a"]
+    editor.rules.move(2, 1)
+    assert [r[0] for r in saved_rules()] == ["b", "a", "c"]
+    assert [r[0] for r in shown_rules(editor)] == ["b", "a", "c"]
+    editor._daemon.calls.clear()
+    for index, to in ((0, 0), (0, 3), (-1, 0)):
+        editor.rules.move(index, to)
+    assert editor._daemon.calls == []
+    editor.rules.remove(1)
+    assert [r[0] for r in saved_rules()] == ["b", "c"]

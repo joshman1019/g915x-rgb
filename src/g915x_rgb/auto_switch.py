@@ -95,6 +95,10 @@ class AutoSwitchRules:
                 return rule
         return None
 
+    def move(self, index: int, to: int) -> None:
+        """Change a rule's place; the first rule that matches wins."""
+        self.rules.insert(to, self.rules.pop(index))
+
     def rename_profile(self, old: str, new: str) -> bool:
         """Follow a renamed profile; whether anything pointed to it."""
         used = [r for r in self.rules if r.profile == old]
@@ -161,7 +165,7 @@ class KWinSource:
     """Installs a KWin script that pushes active-window changes via DBus.
 
     The KWin script calls ``org.g915xrgb.Controller.OnActiveWindowChanged``
-    whenever the active window changes.
+    whenever the active window or its title changes.
     """
 
     def __init__(self, script_path: Path) -> None:
