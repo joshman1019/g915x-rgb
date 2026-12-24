@@ -5,11 +5,12 @@ from __future__ import annotations
 import pytest
 
 pytest.importorskip("PySide6.QtQuick")
-from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtCore import QObject, QPoint, Qt  # noqa: E402
 from PySide6.QtQml import QQmlExpression, qmlContext  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from g915x_rgb.app import load_interface  # noqa: E402
+from g915x_rgb.keyboard_layout import G915X_KEYS  # noqa: E402
 
 PAGES = ("colors", "effects", "typing", "gkeys", "rules", "device")
 
@@ -93,4 +94,62 @@ def test_a_rule_edits_in_place_and_never_goes_empty(interface, editor):
     assert finish(2, "") == ""
     assert finish(3, "") == "vim"
     assert evaluate(page, "rules.itemAt(0)") == row
+    assert warnings == []
+
+
+def middle(scope, item):
+    """The middle of an item, in window coordinates."""
+    return QPoint(*(int(evaluate(scope, f"{item}.mapToItem(null, {item}.width / 2,"
+                                         f" {item}.height / 2).{axis}")) for axis in "xy"))
+
+
+def test_profiles_are_selected_with_keys_and_dragged_into_order(interface, editor):
+    window, warnings = interface
+    QTest.qWait(50)
+    first, second = (middle(window, f"profileList.itemAtIndex({i})") for i in (0, 1))
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, second)
+    assert editor.profile["name"] == "Two"
+    QTest.keyClick(window, Qt.Key_Up)
+    assert editor.profile["name"] == "One"
+
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, first)
+    for step in range(1, 11):
+        QTest.mouseMove(window, first + (second - first) * step / 10)
+        QTest.qWait(5)
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, second)
+    assert [p.name for p in editor._profiles] == ["Two", "One"]
+    assert editor.profile["name"] == "One"
+    QTest.keyClick(window, Qt.Key_Up, Qt.ControlModifier)
+    assert [p.name for p in editor._profiles] == ["One", "Two"]
+    assert warnings == []
+
+
+def test_keys_are_selected_with_the_mouse_and_arrow_keys(interface, editor):
+    window, warnings = interface
+    QTest.qWait(50)
+    names = {k.address: k.name for k in G915X_KEYS}
+    # An item inside the keyboard, from where its own ids can be seen.
+    keyboard = evaluate(window, "keyboard.children[0]")
+
+    def click(name, modifier=Qt.NoModifier):
+        index = [k.name for k in G915X_KEYS].index(name)
+        QTest.mouseClick(window, Qt.LeftButton, modifier,
+                         middle(keyboard, f"caps.itemAt({index})"))
+
+    def selected():
+        return {names[a] for a in editor._keys.selection}
+
+    click("S")
+    click("F")
+    assert selected() == {"F"}
+    click("S", Qt.ControlModifier)
+    assert selected() == {"S", "F"}
+    QTest.keyClick(window, Qt.Key_Right)
+    assert selected() == {"D"}
+    QTest.keyClick(window, Qt.Key_Up, Qt.ShiftModifier)
+    assert selected() == {"D", "E"}
+    QTest.keyClick(window, Qt.Key_Escape)
+    assert selected() == set()
+    QTest.keyClick(window, Qt.Key_A, Qt.ControlModifier)
+    assert selected() == set(names.values())
     assert warnings == []

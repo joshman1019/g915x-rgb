@@ -25,6 +25,7 @@ from .config import CONFIG_DIR, write_json
 from .keyboard_layout import G915X_KEYS, KEY_BY_ADDRESS
 
 PROFILES_DIR = CONFIG_DIR / "profiles"
+ORDER_PATH = CONFIG_DIR / "profile_order.json"
 
 SCHEMA_VERSION = 2
 
@@ -197,6 +198,10 @@ class Profile:
             self._saved_path.unlink(missing_ok=True)
             self._saved_path = None
 
+    def restore(self, saved: Profile) -> None:
+        """Bring back a deleted profile's file as last saved; edits since stay unsaved."""
+        self._saved_path = saved.save()
+
     @classmethod
     def load(cls, path: Path) -> "Profile":
         with open(path) as f:
@@ -222,7 +227,7 @@ class LoadResult:
 
 
 def load_all_profiles_with_errors() -> LoadResult:
-    """Load all saved profiles, returning successes and any per-file errors."""
+    """Load all saved profiles in order, and any per-file errors."""
     profiles: list[Profile] = []
     errors: list[tuple[Path, str]] = []
     for path in list_profiles():
@@ -230,7 +235,22 @@ def load_all_profiles_with_errors() -> LoadResult:
             profiles.append(Profile.load(path))
         except (KeyError, ValueError, TypeError, AttributeError, OSError) as e:
             errors.append((path, f"{type(e).__name__}: {e}"))
+    places = {name: i for i, name in enumerate(load_order())}
+    profiles.sort(key=lambda p: places.get(p.name, len(places)))
     return LoadResult(profiles=profiles, errors=errors)
+
+
+def load_order() -> list[str]:
+    """Profile names in the order chosen in the interface; empty if none was."""
+    try:
+        names = json.loads(ORDER_PATH.read_text())
+    except (OSError, ValueError):
+        return []
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def save_order(names: list[str]) -> None:
+    write_json(ORDER_PATH, names)
 
 
 def load_all_profiles() -> list[Profile]:

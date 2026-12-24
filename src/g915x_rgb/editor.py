@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
@@ -11,11 +12,11 @@ from .config import get_last_profile, get_options
 from .daemon_proxy import DaemonProxy
 from .gkeys_editor import GKeysEditor
 from .history import History
-from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS
+from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, neighbor
 from .login_service import LoginService
 from .profile import (
     Profile, create_default_profile, duplicate_profile, load_all_profiles_with_errors,
-    _parse_hex,
+    save_order, _parse_hex,
 )
 from .rules_editor import RulesEditor
 from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
@@ -37,12 +38,16 @@ class Editor(QObject):
     statusChanged = Signal()
     optionsChanged = Signal()
     message = Signal(str)
+    profileDeleted = Signal(str)
 
     def __init__(self, parent=None, daemon=None) -> None:
         super().__init__(parent)
         self._profiles: list[Profile] = []
         self._index = 0
         self._history = History()
+        # The last deleted profile, its place, and how to bring back what pointed to it.
+        self._deleted: tuple[Profile, int, list[Callable[[], None]]] | None = None
+        self._cursor = G915X_KEYS[0]            # where the arrow keys move from
         self._options = get_options()
         self._status: dict = {}
         self._screen = ScreenKeyboard(lambda: self._p, self)
@@ -126,6 +131,8 @@ class Editor(QObject):
                 self.setOption("lock_profile", p.name)
 
         self._history.mark_saved(p)
+        if old != p.name:
+            self._store_order()
         self._push.stop()
         self._daemon.apply(p.name)
         self._refresh()
@@ -171,11 +178,39 @@ class Editor(QObject):
             candidate, n = f"{name} {n}", n + 1
         return candidate
 
+    def _insert(self, index: int, p: Profile) -> None:
+        self._profiles.insert(index, p)
+        self._index = index
+
     @Slot()
     def addProfile(self) -> None:
-        self._profiles.append(duplicate_profile(self._p, self._free_name("New profile")))
-        self._index = len(self._profiles) - 1
+        p = create_default_profile()
+        p.name = self._free_name("New profile")
+        self._insert(len(self._profiles), p)
         self._edited()
+
+    @Slot()
+    def duplicateProfile(self) -> None:
+        self._insert(self._index + 1,
+                     duplicate_profile(self._p, self._free_name(f"{self._p.name} copy")))
+        self._edited()
+
+    @Slot(int, int)
+    def moveProfile(self, index: int, to: int) -> None:
+        places = range(len(self._profiles))
+        if index == to or index not in places or to not in places:
+            return
+        selected = self._p
+        self._profiles.insert(to, self._profiles.pop(index))
+        self._index = self._profiles.index(selected)
+        self._store_order()
+        self._refresh()
+
+    def _store_order(self) -> None:
+        try:
+            save_order([name for p in self._profiles if (name := self._history.saved_name(p))])
+        except OSError as e:
+            self.message.emit(f"Could not save the order: {e.strerror or e}")
 
     @Slot(str)
     def renameProfile(self, name: str) -> None:
@@ -201,18 +236,25 @@ class Editor(QObject):
                      and self._options["lock_profile"] in names),
         }
 
-    def _forget_profile(self, names: set[str]) -> None:
-        """Clear everything that points to a deleted profile."""
-        self._rules.forget_profiles(names)
-        self._gkeys.forget_profiles(names)
-        if self._options["lock_profile"] in names:
-            if self._options["lock_action"] == "profile":
-                self.setOption("lock_action", "off")
-            self.setOption("lock_profile", "")
+    def _forget_lock_profile(self, names: set[str]) -> Callable[[], None]:
+        """Stop showing these profiles when locked; call the result to bring it back."""
+        profile, action = self._options["lock_profile"], self._options["lock_action"]
+        if profile not in names:
+            return lambda: None
+        if action == "profile":
+            self.setOption("lock_action", "off")
+        self.setOption("lock_profile", "")
+        cleared = dict(self._options)
+
+        def restore() -> None:
+            if all(self._options[o] == cleared[o] for o in ("lock_profile", "lock_action")):
+                self.setOption("lock_profile", profile)
+                self.setOption("lock_action", action)
+        return restore
 
     @Slot()
     def deleteProfile(self) -> None:
-        """Delete the selected profile, and whatever points to it."""
+        """Delete the selected profile, and whatever points to it; see undoDelete."""
         if len(self._profiles) < 2:
             return
         p = self._p
@@ -221,11 +263,37 @@ class Editor(QObject):
         except OSError as e:
             self.message.emit(f"Could not delete: {e.strerror or e}")
             return
-        self._forget_profile(self._names(p))
-        self._history.forget(p)
+        if self._deleted is not None:
+            self._history.forget(self._deleted[0])
+        names = self._names(p)
+        self._deleted = (p, self._index, [part(names) for part in (
+            self._rules.forget_profiles, self._gkeys.forget_profiles,
+            self._forget_lock_profile)])
         self._profiles.remove(p)
         self._index = min(self._index, len(self._profiles) - 1)
         self._show_selected()
+        self.profileDeleted.emit(p.name)
+
+    @Slot()
+    def undoDelete(self) -> None:
+        """Bring back the last deleted profile, and what pointed to it."""
+        if self._deleted is None:
+            return
+        p, index, restore = self._deleted
+        if self._free_name(p.name) != p.name:
+            self.message.emit(f"There is another profile named {p.name} now")
+            return
+        if saved := self._history.saved_version(p):
+            try:
+                p.restore(saved)
+            except OSError as e:
+                self.message.emit(f"Could not restore: {e.strerror or e}")
+                return
+        self._deleted = None
+        self._insert(min(index, len(self._profiles)), p)
+        self._show_selected()
+        for part in restore:
+            part()
 
     # ---------- selection and colors ----------
     def _select(self, addresses: set[int]) -> None:
@@ -233,12 +301,24 @@ class Editor(QObject):
         self._keys.refresh(KeyModel.CHOSEN)
         self.selectionChanged.emit()
 
-    @Slot(int)
-    def keyClicked(self, address: int) -> None:
+    @Slot(int, bool)
+    def keyClicked(self, address: int, add: bool) -> None:
+        """Select only this key, or add it to the selection or take it out."""
         if self._screen.page == "typing":
             self._screen.press(address)
         elif self._screen.page == "colors":
-            self._select(self._keys.selection ^ {address})
+            self._cursor = KEY_BY_ADDRESS[address]
+            self._select(self._keys.selection ^ {address} if add else {address})
+
+    @Slot(int, int, bool)
+    def moveSelection(self, dx: int, dy: int, add: bool) -> None:
+        """Select the next key in a direction, starting from the last one used."""
+        if self._screen.page != "colors":
+            return
+        if self._keys.selection:
+            self._cursor = neighbor(self._cursor, dx, dy)
+        address = self._cursor.address
+        self._select(self._keys.selection | {address} if add else {address})
 
     @Slot(float, float, float, float, bool)
     def selectArea(self, x1, y1, x2, y2, add) -> None:

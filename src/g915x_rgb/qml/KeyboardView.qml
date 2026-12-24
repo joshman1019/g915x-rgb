@@ -23,6 +23,25 @@ Item {
     })
     readonly property real unit: Math.min(width / (editor.screen.layoutWidth + 0.3), height / (editor.screen.layoutHeight + 0.4))
 
+    activeFocusOnTab: showSelection
+    Keys.enabled: showSelection
+    Keys.onPressed: event => {
+        const moves = {
+            [Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0],
+            [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1]
+        };
+        const move = moves[event.key];
+        if (move)
+            editor.moveSelection(move[0], move[1], (event.modifiers & Qt.ShiftModifier) !== 0);
+        else if (event.key === Qt.Key_Escape)
+            editor.clearSelection();
+        else if (event.matches(StandardKey.SelectAll))
+            editor.selectAll();
+        else
+            return;
+        event.accepted = true;
+    }
+
     implicitHeight: width / (editor.screen.layoutWidth + 0.3) * (editor.screen.layoutHeight + 0.4)
 
     Rectangle {
@@ -78,6 +97,7 @@ Item {
         }
 
         Repeater {
+            id: caps
             model: root.editor.screen.keys
             delegate: Rectangle {
                 id: cap
@@ -109,7 +129,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: name
                 Accessible.checked: chosen
-                Accessible.onPressAction: root.editor.keyClicked(address)
+                Accessible.onPressAction: root.editor.keyClicked(address, false)
 
                 Shape {
                     visible: cap.symbol !== ""
@@ -153,16 +173,21 @@ Item {
             property point from
             property bool dragging: false
 
+            function adding(event): bool {
+                return (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0;
+            }
+
             function keyAt(mx: real, my: real): int {
-                for (let i = 0; i < plate.children.length; ++i) {
-                    const c = plate.children[i];
-                    if (c.address !== undefined && mx >= c.x && mx <= c.x + c.width && my >= c.y && my <= c.y + c.height)
+                for (let i = 0; i < caps.count; ++i) {
+                    const c = caps.itemAt(i);
+                    if (mx >= c.x && mx <= c.x + c.width && my >= c.y && my <= c.y + c.height)
                         return c.address;
                 }
                 return -1;
             }
 
             onPressed: event => {
+                root.forceActiveFocus();
                 from = Qt.point(event.x, event.y);
                 dragging = false;
             }
@@ -178,11 +203,11 @@ Item {
                     root.editor.selectArea(
                         Math.min(from.x, event.x) / u - root.originX, Math.min(from.y, event.y) / u - root.originY,
                         Math.max(from.x, event.x) / u - root.originX, Math.max(from.y, event.y) / u - root.originY,
-                        (event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0);
+                        adding(event));
                 } else {
                     const address = keyAt(event.x, event.y);
                     if (address >= 0)
-                        root.editor.keyClicked(address);
+                        root.editor.keyClicked(address, adding(event));
                 }
                 dragging = false;
             }

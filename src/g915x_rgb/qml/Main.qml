@@ -27,6 +27,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    component ProfileButton: QQC2.ToolButton {
+        display: QQC2.AbstractButton.IconOnly
+        QQC2.ToolTip.text: text
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+    }
+
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
     pageStack.initialPage: Kirigami.Page {
         title: window.editor.profile.dirty ? qsTr("%1 (unsaved)").arg(window.editor.profile.name) : window.editor.profile.name
@@ -54,15 +61,33 @@ Kirigami.ApplicationWindow {
                     RowLayout {
                         Layout.margins: Kirigami.Units.smallSpacing
                         Kirigami.Heading { Layout.fillWidth: true; Layout.leftMargin: Kirigami.Units.smallSpacing; level: 4; text: qsTr("Profiles") }
-                        QQC2.ToolButton { icon.name: "list-add"; Accessible.name: qsTr("New profile"); onClicked: window.editor.addProfile() }
-                        QQC2.ToolButton { icon.name: "edit-rename"; Accessible.name: qsTr("Rename profile"); onClicked: renameDialog.open() }
-                        QQC2.ToolButton { icon.name: "edit-delete"; Accessible.name: qsTr("Delete profile"); enabled: window.editor.profiles.length > 1; onClicked: deleteDialog.open() }
+                        ProfileButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: window.editor.addProfile() }
+                        ProfileButton { icon.name: "edit-copy"; text: qsTr("Duplicate profile"); onClicked: window.editor.duplicateProfile() }
+                        ProfileButton { icon.name: "edit-rename"; text: qsTr("Rename profile"); onClicked: renameDialog.open() }
+                        ProfileButton { icon.name: "edit-delete"; text: qsTr("Delete profile"); enabled: window.editor.profiles.length > 1; onClicked: deleteDialog.open() }
                     }
                     QQC2.ScrollView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         ListView {
+                            id: profileList
+                            // The row being dragged, and where it would be dropped.
+                            property int from: -1
+                            property int to: -1
                             model: window.editor.profiles
+                            currentIndex: window.editor.profile.index
+                            activeFocusOnTab: true
+                            Keys.onPressed: event => {
+                                const step = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0;
+                                if (step === 0)
+                                    return;
+                                const index = window.editor.profile.index;
+                                if (event.modifiers & Qt.ControlModifier)
+                                    window.editor.moveProfile(index, index + step);
+                                else
+                                    window.editor.selectProfile(index + step);
+                                event.accepted = true;
+                            }
                             delegate: QQC2.ItemDelegate {
                                 id: row
                                 required property var modelData
@@ -70,7 +95,35 @@ Kirigami.ApplicationWindow {
                                 width: ListView.view.width
                                 highlighted: index === window.editor.profile.index
                                 Accessible.name: modelData.name
-                                onClicked: window.editor.selectProfile(index)
+                                focusPolicy: Qt.NoFocus     // the list has it, and survives changes
+                                onClicked: {
+                                    profileList.forceActiveFocus();
+                                    window.editor.selectProfile(index);
+                                }
+                                z: dragging.active ? 1 : 0
+                                transform: Translate {
+                                    y: dragging.active ? dragging.activeTranslation.y
+                                        : row.index > profileList.from && row.index <= profileList.to ? -row.height
+                                        : row.index < profileList.from && row.index >= profileList.to ? row.height : 0
+                                }
+                                DragHandler {
+                                    id: dragging
+                                    target: null
+                                    xAxis.enabled: false
+                                    onActiveTranslationChanged: if (active) {
+                                        const place = row.index + Math.round(activeTranslation.y / row.height);
+                                        profileList.to = Math.max(0, Math.min(profileList.count - 1, place));
+                                    }
+                                    onActiveChanged: {
+                                        if (active) {
+                                            profileList.from = profileList.to = row.index;
+                                            return;
+                                        }
+                                        const from = profileList.from, to = profileList.to;
+                                        profileList.from = profileList.to = -1;
+                                        window.editor.moveProfile(from, to);
+                                    }
+                                }
                                 contentItem: ColumnLayout {
                                     QQC2.Label {
                                         Layout.fillWidth: true
@@ -125,6 +178,7 @@ Kirigami.ApplicationWindow {
                     QQC2.TabButton { text: qsTr("Device"); icon.name: "configure" }
                 }
                 KeyboardView {
+                    id: keyboard
                     editor: window.editor
                     visible: window.page < 3
                     showSelection: window.page === 0
@@ -188,7 +242,7 @@ Kirigami.ApplicationWindow {
             uses.lock ? qsTr("The lighting will turn off when the screen locks.") : ""
         ].filter(text => text !== "")
         title: qsTr("Delete profile")
-        subtitle: qsTr("Delete “%1”? This cannot be undone.").arg(window.editor.profile.name)
+        subtitle: qsTr("Delete “%1”?").arg(window.editor.profile.name)
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAboutToShow: uses = window.editor.profileUses()
         onAccepted: window.editor.deleteProfile()
@@ -212,5 +266,9 @@ Kirigami.ApplicationWindow {
     Connections {
         target: window.editor
         function onMessage(text) { window.showPassiveNotification(text, "long"); }
+        function onProfileDeleted(name) {
+            window.showPassiveNotification(qsTr("Deleted “%1”").arg(name), "long", qsTr("Undo"),
+                                           () => window.editor.undoDelete());
+        }
     }
 }

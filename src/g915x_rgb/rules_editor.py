@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import (
     Property, QAbstractListModel, QModelIndex, QObject, Qt, Signal, Slot,
 )
@@ -81,8 +83,19 @@ class RulesEditor(QObject):
     def rename_profile(self, old: str, new: str) -> None:
         self._change_all(self._rules.rename_profile, old, new)
 
-    def forget_profiles(self, names: set[str]) -> None:
+    def forget_profiles(self, names: set[str]) -> Callable[[], None]:
+        """Remove what shows these profiles; call the result to bring it back."""
+        removed = [(i, r) for i, r in enumerate(self._rules.rules) if r.profile in names]
+        fallback = self._rules.fallback if self._rules.fallback in names else None
         self._change_all(self._rules.remove_profiles, names)
+        return lambda: self._change_all(self._put_back, removed, fallback)
+
+    def _put_back(self, removed: list[tuple[int, Rule]], fallback: str | None) -> bool:
+        for index, rule in removed:
+            self._rules.rules.insert(index, rule)
+        if fallback and self._rules.fallback is None:       # not chosen again since
+            self._rules.fallback = fallback
+        return bool(removed or fallback)
 
     def _change_all(self, change, *args) -> None:
         self._model.beginResetModel()

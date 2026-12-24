@@ -8,7 +8,7 @@ import pytest
 
 from g915x_rgb.auto_switch import AutoSwitchRules
 from g915x_rgb.gkey_actions import load_gkey_actions
-from g915x_rgb.keyboard_layout import KEY_GROUPS
+from g915x_rgb.keyboard_layout import KEY_BY_NAME, KEY_GROUPS, neighbor
 from g915x_rgb.profile import Profile, load_all_profiles
 
 pytest.importorskip("PySide6.QtWidgets")
@@ -17,7 +17,7 @@ pytest.importorskip("PySide6.QtWidgets")
 def test_selecting_changes_no_colors(editor):
     before = editor._p.to_dict()
     editor.selectAll()
-    editor.keyClicked(0x10)
+    editor.keyClicked(0x10, True)
     editor.selectGroup("logo")
     assert editor._p.to_dict() == before and not editor.anyDirty
 
@@ -179,6 +179,11 @@ def test_new_profiles_get_free_names(editor):
     editor.addProfile()
     editor.addProfile()
     assert [p.name for p in editor._profiles[2:]] == ["New profile", "New profile 2"]
+    editor.selectProfile(0)
+    editor.duplicateProfile()
+    assert [p.name for p in editor._profiles[:3]] == ["One", "One copy", "Two"]
+    assert editor.profile["name"] == "One copy"
+    assert editor._p.group_colors == editor._profiles[0].group_colors
 
 
 def test_save_all(editor):
@@ -288,3 +293,102 @@ def test_rules_can_be_reordered(editor):
     assert editor._daemon.calls == []
     editor.rules.remove(1)
     assert [r[0] for r in saved_rules()] == ["b", "c"]
+
+
+def test_undoing_a_deletion_brings_everything_back(editor):
+    editor.rules.add("steam", "", "Two")
+    editor.rules.add("konsole", "", "One")
+    editor.rules.setFallback("One")
+    editor.gkeys.setAction(0xB4, "switch_profile", "One")
+    editor.setOption("lock_action", "profile")
+    editor.setOption("lock_profile", "One")
+    editor.setEffect("ambient", "name", "fire")         # not saved
+    before = (saved_rules(), load_gkey_actions(), editor.options, editor.rules.fallback)
+
+    deleted = []
+    editor.profileDeleted.connect(deleted.append)
+    editor.deleteProfile()
+    assert deleted == ["One"] and saved_rules() == [("steam", None, "Two")]
+    editor.undoDelete()
+    assert (saved_rules(), load_gkey_actions(), editor.options, editor.rules.fallback) == before
+    assert editor.profile["name"] == "One" and editor.profile["dirty"]
+    assert editor.profile["index"] == 0
+    assert [(p.name, p.ambient.name) for p in load_all_profiles()] == [("One", ""), ("Two", "")]
+    editor.undo()
+    assert not editor.anyDirty
+    editor.undoDelete()                                 # only once
+    assert len(editor._profiles) == 2
+
+
+def test_undoing_a_deletion_keeps_later_choices(editor):
+    editor.rules.setFallback("One")
+    editor.gkeys.setAction(0xB4, "switch_profile", "One")
+    editor.setOption("lock_action", "profile")
+    editor.setOption("lock_profile", "One")
+    editor.deleteProfile()
+    editor.rules.setFallback("Two")
+    editor.gkeys.setAction(0xB4, "text", "hi")
+    editor.setOption("lock_action", "keep")
+    editor.undoDelete()
+    assert editor.rules.fallback == "Two"
+    assert load_gkey_actions() == {0xB4: {"type": "text", "text": "hi"}}
+    assert editor.options["lock_action"] == "keep"
+
+
+def test_undoing_a_deletion_never_replaces_another_profile(editor):
+    messages = []
+    editor.message.connect(messages.append)
+    editor.deleteProfile()
+    editor.renameProfile("One")
+    editor.undoDelete()
+    assert len(editor._profiles) == 1 and len(messages) == 1
+
+
+def test_profiles_keep_their_order(editor):
+    editor.addProfile()
+    editor.renameProfile("Zed")
+    editor.save()
+    editor.moveProfile(2, 0)
+    assert editor.profile["name"] == "Zed" and editor.profile["index"] == 0
+    assert [p.name for p in load_all_profiles()] == ["Zed", "One", "Two"]
+    editor.renameProfile("Yes")
+    editor.save()
+    assert [p.name for p in load_all_profiles()] == ["Yes", "One", "Two"]
+    editor.moveProfile(0, 3)
+    editor.moveProfile(-1, 0)
+    assert [p.name for p in editor._profiles] == ["Yes", "One", "Two"]
+
+
+def test_clicks_select_one_key_or_add_to_the_selection(editor):
+    editor.keyClicked(0x10, False)
+    editor.keyClicked(0x11, False)
+    assert editor._keys.selection == {0x11}
+    editor.keyClicked(0x10, True)
+    assert editor._keys.selection == {0x10, 0x11}
+    editor.keyClicked(0x11, True)
+    assert editor._keys.selection == {0x10}
+
+
+def test_arrow_keys_move_the_selection(editor):
+    def at(name):
+        return KEY_BY_NAME[name].address
+
+    editor.keyClicked(at("S"), False)
+    for (dx, dy), name in (((1, 0), "D"), ((0, -1), "E"), ((-1, 0), "W"), ((0, 1), "S")):
+        editor.moveSelection(dx, dy, False)
+        assert editor._keys.selection == {at(name)}
+    editor.moveSelection(1, 0, True)
+    assert editor._keys.selection == {at("S"), at("D")}
+    editor.keyClicked(at("Num0"), False)
+    editor.moveSelection(0, 1, False)                   # nothing below
+    assert editor._keys.selection == {at("Num0")}
+
+
+def test_arrow_keys_reach_every_key():
+    reached, waiting = set(), [KEY_BY_NAME["S"]]
+    while waiting:
+        key = waiting.pop()
+        if key.name not in reached:
+            reached.add(key.name)
+            waiting += [neighbor(key, *step) for step in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+    assert reached == set(KEY_BY_NAME)
