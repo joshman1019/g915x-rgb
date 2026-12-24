@@ -1,0 +1,102 @@
+"""State behind the G keys page."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+
+from PySide6.QtCore import Property, QObject, QProcess, Signal, Slot
+from PySide6.QtGui import QKeySequence
+
+from .gkey_actions import (
+    GKEY_ADDRESSES,
+    action_value,
+    keys_switching_to,
+    load_gkey_actions,
+    make_action,
+    rename_profile_target,
+    save_gkey_actions,
+)
+from .keyboard_layout import KEY_BY_ADDRESS
+
+
+class GKeysEditor(QObject):
+    """What each G key does. Changes are saved at once and are not part of undo."""
+
+    changed = Signal()
+    message = Signal(str)
+
+    def __init__(self, daemon, profile_names: Callable[[], Iterable[str]], parent=None) -> None:
+        super().__init__(parent)
+        self._daemon = daemon
+        self._profile_names = profile_names
+        self._actions = load_gkey_actions()
+
+    def _store(self, actions: dict[int, dict]) -> None:
+        """Save these actions and use them, or keep the current ones if that fails."""
+        try:
+            save_gkey_actions(actions)
+        except OSError as e:
+            self.message.emit(f"Could not save G-key actions: {e}")
+            return
+        self._actions = actions
+        self._daemon.reload_gkey_actions()
+        self.changed.emit()
+
+    # ---------- profiles ----------
+    def rename_profile(self, old: str, new: str) -> None:
+        actions = {a: dict(action) for a, action in self._actions.items()}
+        if rename_profile_target(actions, old, new):
+            self._store(actions)
+
+    def forget_profiles(self, names: set[str]) -> None:
+        if gone := keys_switching_to(self._actions, names):
+            self._store({a: action for a, action in self._actions.items() if a not in gone})
+
+    def keys_for(self, names: set[str]) -> list[str]:
+        """The G keys that switch to one of these profiles."""
+        return [KEY_BY_ADDRESS[a].name for a in keys_switching_to(self._actions, names)]
+
+    # ---------- editing ----------
+    @Slot(int, str, str)
+    def setAction(self, address: int, action_type: str, value: str) -> None:
+        """Assign a G key's action; an empty type removes it.
+
+        value is the target profile, the keys to press or the text to type.
+        """
+        if address not in GKEY_ADDRESSES:
+            return
+        actions = {a: action for a, action in self._actions.items() if a != address}
+        if action_type:
+            action = make_action(action_type,
+                                 value if action_type == "text" else value.strip())
+            if action is None or (action_type == "switch_profile"
+                                  and value not in self._profile_names()):
+                return
+            actions[address] = action
+        if actions != self._actions:
+            self._store(actions)
+
+    @Slot(int, QKeySequence)
+    def setKeys(self, address: int, keys: QKeySequence) -> None:
+        """Assign recorded keys; clearing them removes the action."""
+        text = keys.toString(QKeySequence.SequenceFormat.PortableText)
+        self.setAction(address, "keys" if text else "", text)
+
+    @Slot()
+    def retryAccess(self) -> None:
+        """Ask again for permission to press keys, after it was declined."""
+        self._daemon.retry_macro_access()
+
+    @Slot()
+    def openShortcutSettings(self) -> None:
+        """Open KDE's shortcut settings, where G keys can run commands."""
+        if not QProcess.startDetached("systemsettings", ["kcm_keys"])[0]:
+            self.message.emit("Could not open KDE's shortcut settings")
+
+    def _get_items(self):
+        return [{"address": a, "name": KEY_BY_ADDRESS[a].name,
+                 "type": self._actions.get(a, {}).get("type", ""),
+                 "value": action_value(self._actions.get(a))}
+                for a in GKEY_ADDRESSES]
+
+    items = Property("QVariantList", _get_items, notify=changed)

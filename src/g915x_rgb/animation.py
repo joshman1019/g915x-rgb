@@ -17,7 +17,7 @@ import colorsys
 import math
 import random
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .keyboard_layout import G915X_KEYS
 
@@ -40,7 +40,6 @@ class AnimationConfig:
     secondary: RGB = (0xFF, 0x40, 0x80)
     speed: float = 1.0          # >1 = faster phase, <1 = slower
     intensity: float = 1.0      # output brightness multiplier (0..2)
-    palette: list[RGB] = field(default_factory=list)
 
 
 AnimationFactory = Callable[[AnimationConfig], FrameStream]
@@ -68,10 +67,8 @@ ALL_KEYS: list[int] = [k.address for k in G915X_KEYS]
 OFF: RGB = (0, 0, 0)
 # Time between generated frames; playback blends between them.
 DT = 1.0 / 15.0
-
-
-def all_off_frame() -> Frame:
-    return {a: OFF for a in ALL_KEYS}
+# How long a profile's effect at login plays.
+STARTUP_SECONDS = 3.0
 
 
 def _lerp(c1: RGB, c2: RGB, t: float) -> RGB:

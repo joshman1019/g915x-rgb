@@ -208,7 +208,8 @@ def test_replaced_startup_effect_does_not_return(ctl):
     c, kb = ctl
     animated = solid("a", (1, 1, 1))
     animated.ambient.name = animated.startup.name = "plasma"
-    c._show(animated, startup=True)
+    c._show(animated)
+    assert c._play_startup(animated.startup)
     c._show(solid("b", (2, 2, 2)))
     assert all_lit(kb, (2, 2, 2))
     assert c._renderer.ambient_name() == ""
@@ -219,8 +220,58 @@ def test_startup_effect_gives_way_to_the_background(ctl, monkeypatch):
     monkeypatch.setattr(daemon, "STARTUP_SECONDS", 0.2)
     p = solid("a", (1, 1, 1))
     p.startup.name, p.ambient.name = "plasma", "fire"
-    c._show(p, startup=True)
+    c._show(p)
+    assert c._play_startup(p.startup)
+    assert c._renderer.ambient_name() == ""
     assert wait(lambda: c._renderer.ambient_name() == "fire")
+
+
+@pytest.fixture
+def played(ctl, home, monkeypatch):
+    """The effects at login played since a login, with one set on each profile."""
+    c, _ = ctl
+    for profile, effect in (("Red", "plasma"), ("Blue", "fire")):
+        c.find_profile(profile).startup.name = effect
+    effects = []
+    monkeypatch.setattr(c._renderer, "play_one_shot",
+                        lambda name, *_args, **_kw: effects.append(name))
+    c.disconnect()
+    monkeypatch.setenv("XDG_SESSION_ID", "next")
+    return effects
+
+
+def test_login_effect_plays_once_per_login(ctl, played, monkeypatch):
+    c, _ = ctl
+    c.connect()
+    assert played == ["plasma"]
+    c.disconnect()
+    c.connect()
+    assert played == ["plasma"]
+    c.disconnect()
+    monkeypatch.setenv("XDG_SESSION_ID", "another")
+    c.connect()
+    assert played == ["plasma", "plasma"]
+
+
+def test_login_effect_is_that_of_the_profile_a_rule_picks(ctl, played):
+    c, _ = ctl
+    c.rules = daemon.AutoSwitchRules.from_dict(
+        {"enabled": True, "rules": [{"profile": "Blue", "class_regex": "konsole"}]})
+    c._last_window = ("org.kde.konsole", "shell")
+    c.connect()
+    assert played == ["fire"]
+
+
+def test_login_effect_preview_leaves_the_profile_alone(ctl, monkeypatch):
+    c, kb = ctl
+    assert all_lit(kb, (255, 0, 0))
+    monkeypatch.setattr(daemon, "STARTUP_SECONDS", 0.2)
+    assert c.preview_startup(json.dumps({"name": "plasma"}))
+    assert wait(lambda: set(kb.lit.values()) != {(255, 0, 0)})
+    assert all_lit(kb, (255, 0, 0))
+    assert c.status.current_profile == "Red" and not c._previewing
+    assert not c.preview_startup(json.dumps({"name": ""}))
+    assert not c.preview_startup("not json")
 
 
 def test_tiny_changes_are_skipped_only_while_moving():

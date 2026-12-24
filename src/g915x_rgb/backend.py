@@ -19,12 +19,9 @@ DEVICE_INDEX = 0x01  # Keyboard behind Lightspeed receiver
 SOFTWARE_ID = 0x0A    # Tags our requests so replies can be matched
 WRITE_TIMEOUT = 0.1
 REPLY_TIMEOUT = 0.25
-HID_KEYCODE_OFFSET = 3  # Logitech address = HID keycode - 3
 
 # Feature IDs discovered via enumeration
 FEATURE_PER_KEY_BACKLIGHT = 0x8081
-FEATURE_RGB_EFFECTS = 0x8071
-FEATURE_BRIGHTNESS = 0x8040
 FEATURE_UNIFIED_BATTERY = 0x1004
 FEATURE_BATTERY_LEGACY = 0x1000
 
@@ -336,14 +333,3 @@ class G915XBackend:
 
     def __exit__(self, *args):
         self.disconnect()
-
-
-# Standard HID Usage Table to Logitech address mapping
-def hid_to_logi(hid_keycode: int) -> int:
-    """Convert HID Usage Table keycode to Logitech G915 X address."""
-    return hid_keycode - HID_KEYCODE_OFFSET
-
-
-def logi_to_hid(logi_addr: int) -> int:
-    """Convert Logitech G915 X address to HID Usage Table keycode."""
-    return logi_addr + HID_KEYCODE_OFFSET

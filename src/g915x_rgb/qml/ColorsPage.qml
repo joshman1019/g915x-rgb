@@ -9,11 +9,26 @@ GridLayout {
     id: root
     required property var editor
     property color second: "#da4453"
+    // The background effect that hides the profile's colors, if any.
+    readonly property var covering: editor.effects.find(effect => effect.id === editor.profile.ambient.name)
 
     columns: width > Kirigami.Units.gridUnit * 36 ? 2 : 1
     columnSpacing: Kirigami.Units.gridUnit * 2
     rowSpacing: Kirigami.Units.largeSpacing
 
+    Kirigami.InlineMessage {
+        objectName: "coveringEffect"
+        Layout.fillWidth: true
+        Layout.columnSpan: root.columns
+        visible: root.covering !== undefined
+        type: Kirigami.MessageType.Information
+        text: qsTr("The “%1” background effect covers these colors.").arg(root.covering?.label ?? "")
+        actions: Kirigami.Action {
+            text: qsTr("Turn off effect")
+            icon.name: "edit-delete-remove"
+            onTriggered: root.editor.setEffect("ambient", "name", "")
+        }
+    }
     ColumnLayout {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignTop

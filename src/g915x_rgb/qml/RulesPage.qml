@@ -17,7 +17,7 @@ ColumnLayout {
         QQC2.Switch {
             text: qsTr("Enabled")
             checked: root.editor.rules.enabled
-            onToggled: root.editor.setRulesEnabled(checked)
+            onToggled: root.editor.rules.setEnabled(checked)
         }
     }
     Kirigami.InlineMessage {
@@ -36,7 +36,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: rule.modelData.pattern
                 Accessible.name: qsTr("Application")
-                onEditingFinished: if (text !== rule.modelData.pattern) root.editor.updateRule(rule.index, "class_regex", text)
+                onEditingFinished: if (text !== rule.modelData.pattern) root.editor.rules.update(rule.index, "class_regex", text)
             }
             QQC2.ComboBox {
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 9    // fits "Choose a profile"
@@ -44,7 +44,7 @@ ColumnLayout {
                 currentIndex: root.names.indexOf(rule.modelData.profile)
                 displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
                 Accessible.name: qsTr("Profile")
-                onActivated: root.editor.updateRule(rule.index, "profile", currentText)
+                onActivated: root.editor.rules.update(rule.index, "profile", currentText)
             }
             QQC2.ComboBox {
                 model: root.editor.transitions
@@ -52,12 +52,12 @@ ColumnLayout {
                 valueRole: "id"
                 currentIndex: root.editor.transitions.findIndex(t => t.id === rule.modelData.transition)
                 Accessible.name: qsTr("Transition")
-                onActivated: root.editor.updateRule(rule.index, "transition", currentValue)
+                onActivated: root.editor.rules.update(rule.index, "transition", currentValue)
             }
             QQC2.ToolButton {
                 icon.name: "edit-delete-remove"
                 Accessible.name: qsTr("Remove rule")
-                onClicked: root.editor.removeRule(rule.index)
+                onClicked: root.editor.rules.remove(rule.index)
             }
         }
     }
@@ -69,7 +69,7 @@ ColumnLayout {
             Accessible.name: qsTr("New rule application")
             onAccepted: add.clicked()
         }
-        QQC2.Button { text: qsTr("Pick a window"); icon.name: "crosshairs"; onClicked: root.editor.pickWindow() }
+        QQC2.Button { text: qsTr("Pick a window"); icon.name: "crosshairs"; onClicked: root.editor.rules.pickWindow() }
         QQC2.ComboBox { id: target; model: root.names; Accessible.name: qsTr("New rule profile") }
         QQC2.Button {
             id: add
@@ -77,7 +77,7 @@ ColumnLayout {
             icon.name: "list-add"
             enabled: pattern.text.trim() !== ""
             onClicked: {
-                root.editor.addRule(pattern.text, target.currentText);
+                root.editor.rules.add(pattern.text, target.currentText);
                 pattern.clear();
             }
         }
@@ -91,7 +91,7 @@ ColumnLayout {
             model: [qsTr("None: keep the last chosen profile")].concat(root.names)
             currentIndex: root.names.indexOf(root.editor.rules.fallback) + 1
             Accessible.name: qsTr("Default fallback profile")
-            onActivated: index => root.editor.setFallback(index > 0 ? currentText : "")
+            onActivated: index => root.editor.rules.setFallback(index > 0 ? currentText : "")
         }
     }
     QQC2.Label {
@@ -101,7 +101,7 @@ ColumnLayout {
         text: qsTr("The first matching rule wins. Applications no rule matches use the default fallback profile. Patterns can be names, wildcards such as *konsole*, or regular expressions.")
     }
     Connections {
-        target: root.editor
+        target: root.editor.rules
         function onWindowPicked(name) {
             // Match this application exactly, whatever characters it contains.
             pattern.text = "^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";

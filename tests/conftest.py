@@ -21,15 +21,15 @@ def home(tmp_path, monkeypatch):
     import g915x_rgb.auto_switch as auto
     import g915x_rgb.config as config
     import g915x_rgb.gkey_actions as gkey_actions
+    import g915x_rgb.login as login
     import g915x_rgb.profile as profile
 
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
     monkeypatch.setattr(gkey_actions, "GKEYS_PATH", tmp_path / "gkeys.json")
+    monkeypatch.setattr(login, "MARKER_PATH", tmp_path / "login")
     monkeypatch.setattr(profile, "PROFILES_DIR", tmp_path / "profiles")
-    rules = tmp_path / "auto_switch.json"
-    monkeypatch.setattr(auto.AutoSwitchRules.save, "__defaults__", (rules,))
-    monkeypatch.setattr(auto.AutoSwitchRules.load.__func__, "__defaults__", (rules,))
+    monkeypatch.setattr(auto, "RULES_PATH", tmp_path / "auto_switch.json")
     return tmp_path
 
 
@@ -38,15 +38,16 @@ def editor(home, monkeypatch):
     """The state behind the interface, with two profiles and no service."""
     from PySide6.QtWidgets import QApplication
 
-    import g915x_rgb.editor as module
     from fake_daemon import FakeDaemon
+    from g915x_rgb.editor import Editor
     from g915x_rgb.keyboard_layout import KEY_GROUPS
+    from g915x_rgb.login_service import LoginService
     from g915x_rgb.profile import Profile
 
     QApplication.instance() or QApplication([])
-    monkeypatch.setattr(module.Editor, "_query_login", lambda self: None)
+    monkeypatch.setattr(LoginService, "query", lambda self: None)
     Profile(name="One", group_colors={g: (255, 0, 0) for g in KEY_GROUPS}).save()
     Profile(name="Two", group_colors={"keys": (0, 255, 0)}).save()
-    e = module.Editor(daemon=FakeDaemon())
+    e = Editor(daemon=FakeDaemon())
     yield e
     e.shutdown()

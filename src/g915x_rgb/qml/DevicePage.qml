@@ -28,8 +28,8 @@ Kirigami.FormLayout {
     Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: qsTr("Behavior") }
     QQC2.CheckBox {
         text: qsTr("Start lighting at login")
-        checked: root.editor.login
-        onToggled: root.editor.setLogin(checked)
+        checked: root.editor.login.enabled
+        onToggled: root.editor.login.setEnabled(checked)
     }
     QQC2.ComboBox {
         id: lockAction

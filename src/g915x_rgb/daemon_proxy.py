@@ -67,6 +67,9 @@ class DaemonProxy(QObject):
     def preview(self, payload: str) -> None:
         self._call("PreviewProfile", payload)
 
+    def preview_startup(self, payload: str) -> None:
+        self._call("PreviewStartup", payload)
+
     def stop_preview(self) -> None:
         self._bus.send(QDBusMessage.createMethodCall(NAME, PATH, NAME, "StopPreview"))
 

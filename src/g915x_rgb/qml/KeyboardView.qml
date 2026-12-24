@@ -21,15 +21,15 @@ Item {
         GameMode: "M10.5 2h3v11h-3zM2 15l7 -3.4v2.6l3 1.6l3 -1.6v-2.6l7 3.4v3l-10 5l-10 -5zM5 15.4l7 3.5l7 -3.5l-2 -1l-5 2.6l-5 -2.6z",
         Mute: "M3 9h4l5 -4v14l-5 -4h-4zM15.2 8l2.3 2.3l2.3 -2.3l1.2 1.2l-2.3 2.3l2.3 2.3l-1.2 1.2l-2.3 -2.3l-2.3 2.3l-1.2 -1.2l2.3 -2.3l-2.3 -2.3z"
     })
-    readonly property real unit: Math.min(width / (editor.layoutWidth + 0.3), height / (editor.layoutHeight + 0.4))
+    readonly property real unit: Math.min(width / (editor.screen.layoutWidth + 0.3), height / (editor.screen.layoutHeight + 0.4))
 
-    implicitHeight: width / (editor.layoutWidth + 0.3) * (editor.layoutHeight + 0.4)
+    implicitHeight: width / (editor.screen.layoutWidth + 0.3) * (editor.screen.layoutHeight + 0.4)
 
     Rectangle {
         id: plate
         anchors.centerIn: parent
-        width: root.unit * (root.editor.layoutWidth + 0.3)
-        height: root.unit * (root.editor.layoutHeight + 0.4)
+        width: root.unit * (root.editor.screen.layoutWidth + 0.3)
+        height: root.unit * (root.editor.screen.layoutHeight + 0.4)
         radius: Kirigami.Units.cornerRadius
         // The hardware is dark whatever the desktop theme is.
         color: "#0c0d0e"
@@ -37,7 +37,7 @@ Item {
 
         // The volume roller has no light; it is here for orientation.
         Rectangle {
-            x: (root.editor.layoutWidth - 3.4 + 0.15) * root.unit
+            x: (root.editor.screen.layoutWidth - 3.4 + 0.15) * root.unit
             y: 0.3 * root.unit
             width: 2.6 * root.unit
             height: 0.36 * root.unit
@@ -78,7 +78,7 @@ Item {
         }
 
         Repeater {
-            model: root.editor.keys
+            model: root.editor.screen.keys
             delegate: Rectangle {
                 id: cap
                 required property string name

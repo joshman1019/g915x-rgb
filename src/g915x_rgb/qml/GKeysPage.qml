@@ -41,12 +41,12 @@ ColumnLayout {
             visible: root.editor.status.macro_access === "denied"
             text: qsTr("Ask again")
             icon.name: "view-refresh"
-            onTriggered: root.editor.retryMacroAccess()
+            onTriggered: root.editor.gkeys.retryAccess()
         }
     }
 
     Repeater {
-        model: root.editor.profile.gkeys
+        model: root.editor.gkeys.items
 
         delegate: RowLayout {
             required property var modelData
@@ -79,7 +79,7 @@ ColumnLayout {
                 // Clearing saves at once; the others save once their value is chosen.
                 onActivated: {
                     if (currentValue === "") {
-                        root.editor.setGKeyAction(modelData.address, "", "");
+                        root.editor.gkeys.setAction(modelData.address, "", "");
                     } else if (currentValue === "keys") {
                         keysItem.startCapturing();
                     } else if (currentValue === "text") {
@@ -100,7 +100,7 @@ ColumnLayout {
                 model: root.editor.profiles.map(profile => profile.name)
                 currentIndex: modelData.type === "switch_profile" ? model.indexOf(modelData.value) : -1
                 displayText: currentIndex < 0 ? qsTr("Choose a profile") : currentText
-                onActivated: root.editor.setGKeyAction(modelData.address, "switch_profile", currentText)
+                onActivated: root.editor.gkeys.setAction(modelData.address, "switch_profile", currentText)
             }
 
             KQuickControls.KeySequenceItem {
@@ -111,7 +111,7 @@ ColumnLayout {
                 multiKeyShortcutsAllowed: true
                 patterns: KQuickControls.ShortcutPattern.Key | KQuickControls.ShortcutPattern.ModifierAndKey
                 checkForConflictsAgainst: KQuickControls.ShortcutType.None
-                onKeySequenceModified: root.editor.setGKeyKeys(modelData.address, keySequence)
+                onKeySequenceModified: root.editor.gkeys.setKeys(modelData.address, keySequence)
             }
 
             QQC2.TextField {
@@ -122,9 +122,9 @@ ColumnLayout {
                 placeholderText: qsTr("Text to type")
                 onEditingFinished: {
                     if (text !== "") {
-                        root.editor.setGKeyAction(modelData.address, "text", text);
+                        root.editor.gkeys.setAction(modelData.address, "text", text);
                     } else if (modelData.type === "text") {
-                        root.editor.setGKeyAction(modelData.address, "", "");
+                        root.editor.gkeys.setAction(modelData.address, "", "");
                     }
                 }
             }
@@ -151,6 +151,6 @@ ColumnLayout {
     QQC2.Button {
         text: qsTr("Open KDE shortcuts")
         icon.name: "configure-shortcuts"
-        onClicked: root.editor.openShortcutSettings()
+        onClicked: root.editor.gkeys.openShortcutSettings()
     }
 }

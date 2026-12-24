@@ -84,9 +84,15 @@ GridLayout {
         }
         QQC2.Button {
             visible: root.slot === "ambient"
-            text: root.editor.playing ? qsTr("Pause preview") : qsTr("Play preview")
-            icon.name: root.editor.playing ? "media-playback-pause" : "media-playback-start"
-            onClicked: root.editor.setPlaying(!root.editor.playing)
+            text: root.editor.screen.playing ? qsTr("Pause preview") : qsTr("Play preview")
+            icon.name: root.editor.screen.playing ? "media-playback-pause" : "media-playback-start"
+            onClicked: root.editor.screen.setPlaying(!root.editor.screen.playing)
+        }
+        QQC2.Button {
+            visible: root.slot === "startup"
+            text: qsTr("Preview")
+            icon.name: "media-playback-start"
+            onClicked: root.editor.previewStartup()
         }
     }
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from g915x_rgb.auto_switch import AutoSwitchRules
@@ -40,48 +42,48 @@ def test_fill_undo_redo(editor):
 def test_gkey_action_saves_without_undo(editor):
     action = {"type": "switch_profile", "target": "Two"}
 
-    editor.setGKeyAction(180, "switch_profile", "Two")
+    editor.gkeys.setAction(180, "switch_profile", "Two")
 
-    assert editor._gkey_actions[180] == action
+    assert editor.gkeys._actions[180] == action
     assert not editor.profile["canUndo"]
     assert not editor.profile["canRedo"]
 
     editor.undo()
-    assert editor._gkey_actions[180] == action
+    assert editor.gkeys._actions[180] == action
 
 
 def test_gkeys_press_keys_or_type_text(editor):
     from PySide6.QtGui import QKeySequence
-    editor.setGKeyKeys(180, QKeySequence("Ctrl+K, Ctrl+C"))
-    editor.setGKeyAction(181, "text", "hello ")
-    editor.setGKeyAction(182, "text", "")
-    assert editor._gkey_actions == {180: {"type": "keys", "keys": "Ctrl+K, Ctrl+C"},
+    editor.gkeys.setKeys(180, QKeySequence("Ctrl+K, Ctrl+C"))
+    editor.gkeys.setAction(181, "text", "hello ")
+    editor.gkeys.setAction(182, "text", "")
+    assert editor.gkeys._actions == {180: {"type": "keys", "keys": "Ctrl+K, Ctrl+C"},
                                     181: {"type": "text", "text": "hello "}}
-    gkeys = editor.profile["gkeys"]
+    gkeys = editor.gkeys.items
     assert (gkeys[0]["type"], gkeys[0]["value"]) == ("keys", "Ctrl+K, Ctrl+C")
     assert ("reload_gkey_actions",) in editor._daemon.calls
 
-    editor.setGKeyKeys(180, QKeySequence())
-    assert 180 not in editor._gkey_actions
+    editor.gkeys.setKeys(180, QKeySequence())
+    assert 180 not in editor.gkeys._actions
 
 
 def test_typing_permission_can_be_asked_again(editor):
-    editor.retryMacroAccess()
+    editor.gkeys.retryAccess()
     assert ("retry_macro_access",) in editor._daemon.calls
 
 
 def test_shortcut_settings_open_or_report(editor, monkeypatch):
-    import g915x_rgb.editor as module
+    import g915x_rgb.gkeys_editor as module
     launched, messages = [], []
     editor.message.connect(messages.append)
 
     monkeypatch.setattr(module.QProcess, "startDetached",
                         lambda *args: (launched.append(args), (True, 1))[1])
-    editor.openShortcutSettings()
+    editor.gkeys.openShortcutSettings()
     assert launched == [("systemsettings", ["kcm_keys"])] and not messages
 
     monkeypatch.setattr(module.QProcess, "startDetached", lambda *args: (False, 0))
-    editor.openShortcutSettings()
+    editor.gkeys.openShortcutSettings()
     assert messages == ["Could not open KDE's shortcut settings"]
 
 
@@ -96,15 +98,15 @@ def test_blend_spans_the_selection_and_resets(editor):
 
 
 def test_rename_save_and_delete(editor):
-    editor.addRule("konsole", "One")
-    editor.setFallback("One")
+    editor.rules.add("konsole", "One")
+    editor.rules.setFallback("One")
     editor.setOption("lock_profile", "One")
     editor.renameProfile("Renamed")
     assert editor.save()
     assert editor.options["lock_profile"] == "Renamed"
-    assert editor._rules.rules[0].profile == "Renamed"
-    assert editor._rules.fallback == "Renamed"
-    assert editor.rules["fallback"] == "Renamed"
+    assert editor.rules._rules.rules[0].profile == "Renamed"
+    assert editor.rules._rules.fallback == "Renamed"
+    assert editor.rules.fallback == "Renamed"
     assert {p.name for p in load_all_profiles()} == {"Renamed", "Two"}
     editor.deleteProfile()
     assert [p.name for p in load_all_profiles()] == ["Two"]
@@ -113,12 +115,12 @@ def test_rename_save_and_delete(editor):
 
 
 def test_deleting_a_profile_clears_what_points_to_it(editor):
-    editor.addRule("konsole", "One")
-    editor.addRule("steam", "Two")
-    editor.setFallback("One")
-    editor.setGKeyAction(0xB4, "switch_profile", "One")
-    editor.setGKeyAction(0xB5, "switch_profile", "Two")
-    editor.setGKeyAction(0xB6, "text", "One")
+    editor.rules.add("konsole", "One")
+    editor.rules.add("steam", "Two")
+    editor.rules.setFallback("One")
+    editor.gkeys.setAction(0xB4, "switch_profile", "One")
+    editor.gkeys.setAction(0xB5, "switch_profile", "Two")
+    editor.gkeys.setAction(0xB6, "text", "One")
     editor.setOption("lock_action", "profile")
     editor.setOption("lock_profile", "One")
     assert editor.profileUses() == {
@@ -135,8 +137,8 @@ def test_deleting_a_profile_clears_what_points_to_it(editor):
 
 
 def test_deleting_an_unused_profile_changes_nothing_else(editor):
-    editor.addRule("steam", "Two")
-    editor.setGKeyAction(0xB5, "switch_profile", "Two")
+    editor.rules.add("steam", "Two")
+    editor.gkeys.setAction(0xB5, "switch_profile", "Two")
     editor.setOption("lock_profile", "Two")
     assert editor.profileUses() == {
         "rules": [], "gkeys": [], "fallback": False, "lock": False}
@@ -146,9 +148,9 @@ def test_deleting_an_unused_profile_changes_nothing_else(editor):
 
 
 def test_deleting_a_renamed_profile_clears_its_saved_name(editor):
-    editor.addRule("konsole", "One")
+    editor.rules.add("konsole", "One")
     editor.renameProfile("Unsaved name")
-    editor.setGKeyAction(0xB4, "switch_profile", "Unsaved name")
+    editor.gkeys.setAction(0xB4, "switch_profile", "Unsaved name")
     editor.deleteProfile()
     assert AutoSwitchRules.load().rules == [] and load_gkey_actions() == {}
 
@@ -158,7 +160,7 @@ def test_a_failed_deletion_changes_nothing(editor, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(Profile, "delete", refuse)
-    editor.addRule("konsole", "One")
+    editor.rules.add("konsole", "One")
     editor.deleteProfile()
     assert editor.profile["name"] == "One"
     assert [r.profile for r in AutoSwitchRules.load().rules] == ["One"]
@@ -192,3 +194,49 @@ def test_automatic_switch_never_leaves_unsaved_work(editor):
     editor.setEffect("ambient", "name", "fire")
     editor._on_switched("One", "window:steam")
     assert editor.profile["name"] == "Two"
+
+
+def test_login_effect_preview_shows_unsaved_edits(editor, monkeypatch):
+    import g915x_rgb.screen_keyboard as module
+    editor.screen.setPage("effects")
+    editor.setEffect("startup", "name", "plasma")
+    colors = editor._p.get_all_key_colors()
+    assert editor._keys.colors == colors
+    editor._daemon.calls.clear()
+
+    editor.screen.setPlaying(False)            # pauses the background effect only
+    editor.previewStartup()
+    # The waiting edit goes first: sent later, it would cut the effect off.
+    assert [call[0] for call in editor._daemon.calls] == ["preview", "preview_startup"]
+    assert json.loads(editor._daemon.calls[1][1])["name"] == "plasma"
+    assert not editor._push.isActive()
+    assert editor._keys.colors != colors and editor.screen._frames.isActive()
+
+    now = module.time.monotonic()
+    monkeypatch.setattr(module.time, "monotonic", lambda: now + module.STARTUP_SECONDS)
+    editor.screen.render()
+    assert editor._keys.colors == colors and not editor.screen._frames.isActive()
+
+
+def test_an_edit_ends_the_login_effect_preview(editor):
+    editor.screen.setPage("effects")
+    editor.setEffect("startup", "name", "plasma")
+    editor.previewStartup()
+    editor.setEffect("startup", "speed", 2.0)
+    assert editor._keys.colors == editor._p.get_all_key_colors()
+
+
+def test_a_gkey_action_that_cannot_be_saved_is_not_used(editor, monkeypatch):
+    import g915x_rgb.gkeys_editor as module
+
+    def refuse(_actions):
+        raise PermissionError(13, "Permission denied")
+
+    editor.gkeys.setAction(180, "text", "kept")
+    messages = []
+    editor.message.connect(messages.append)
+    monkeypatch.setattr(module, "save_gkey_actions", refuse)
+    editor._daemon.calls.clear()
+    editor.gkeys.setAction(180, "text", "lost")
+    assert editor.gkeys.items[0]["value"] == "kept"
+    assert editor._daemon.calls == [] and len(messages) == 1
