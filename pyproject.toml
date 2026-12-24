@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "g915x-rgb"
-version = "0.3.0"
+version = "0.4.0"
 description = "Lighting control for the Logitech G915 X keyboard"
 readme = "README.md"
 license = "MIT"

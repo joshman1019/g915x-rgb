@@ -1,18 +1,20 @@
 # G915 X RGB Controller
 
-A Linux application for controlling per-key RGB lighting on the **Logitech G915 X** wireless mechanical keyboard.
+A Linux application for controlling per-key RGB lighting on the **Logitech G915 X** mechanical keyboard, connected by USB cable.
+
+Only the wired model (USB ID `046d:c359`) is supported. The wireless G915 X LIGHTSPEED is a different device and has not been tried.
 
 No existing Linux tool (OpenRGB, g810-led, libratbag) supports the G915 X. This project communicates directly with the keyboard via HID++ 4.2 protocol over hidraw, providing full per-key color control.
 
 ## Features
 
 - Per-key and group colors, with blends across a selection, undo and redo
-- 18 background effects, also usable once at login
+- 18 background effects, any of which can also play once at login
 - Optional typing effects: Glow, Ripple, Starburst and Heat
+- Profiles you can duplicate, reorder and bring back after deleting
 - Profiles that switch with the active application or window title, with a fallback profile (KDE Plasma)
 - G keys that switch profiles, press shortcuts or type text (KDE Plasma)
 - Turns off or shows a chosen profile when the screen locks; can dim when idle
-- Optional low-battery warning on the G keys
 - A Kirigami interface that follows your Plasma theme
 
 ## Installing (Arch Linux)

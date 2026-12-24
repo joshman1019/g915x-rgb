@@ -15,7 +15,7 @@ import time
 
 VENDOR_ID = 0x046D
 PRODUCT_ID = 0xC359
-DEVICE_INDEX = 0x01  # Keyboard behind Lightspeed receiver
+DEVICE_INDEX = 0x01  # What the wired keyboard answers to
 SOFTWARE_ID = 0x0A    # Tags our requests so replies can be matched
 WRITE_TIMEOUT = 0.1
 REPLY_TIMEOUT = 0.25
