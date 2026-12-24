@@ -138,10 +138,9 @@ PYTHONPATH=src python -m g915x_rgb.daemon    # in one terminal
 PYTHONPATH=src python -m g915x_rgb.app       # in another
 ```
 
-Key areas for improvement:
+Most wanted:
 
 - **Additional keyboard support** - the HID++ protocol is similar across Logitech keyboards. Adapting for G915, G815, or other models should be straightforward.
-- **Better key layout** - pixel-perfect positioning to match the physical keyboard
 
 ## License
 
