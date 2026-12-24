@@ -121,6 +121,8 @@ sudo pacman -S python-pytest
 QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
+GitHub runs the same tests on Arch Linux for every pull request.
+
 The tests need PySide6, dbus-python, PyGObject and libxkbcommon, which the
 package's dependencies provide. To try a change without installing it, stop
 the installed service and run both parts from the checkout:

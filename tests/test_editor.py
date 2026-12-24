@@ -4,40 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from g915x_rgb.keyboard_layout import KEY_GROUPS
+from g915x_rgb.profile import load_all_profiles
+
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QObject, Signal  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-from g915x_rgb.keyboard_layout import KEY_GROUPS  # noqa: E402
-from g915x_rgb.profile import Profile, load_all_profiles  # noqa: E402
-
-
-class FakeDaemon(QObject):
-    status, switched, windowPicked = Signal(dict), Signal(str, str), Signal(str)
-
-    def __init__(self):
-        super().__init__()
-        self.calls = []
-
-    def start(self):
-        pass
-
-    def __getattr__(self, name):
-        if name.startswith("_"):
-            raise AttributeError(name)
-        return lambda *args: self.calls.append((name, *args))
-
-
-@pytest.fixture
-def editor(home, monkeypatch):
-    QApplication.instance() or QApplication([])
-    import g915x_rgb.editor as module
-    monkeypatch.setattr(module.Editor, "_query_login", lambda self: None)
-    Profile(name="One", group_colors={g: (255, 0, 0) for g in KEY_GROUPS}).save()
-    Profile(name="Two", group_colors={"keys": (0, 255, 0)}).save()
-    e = module.Editor(daemon=FakeDaemon())
-    yield e
-    e.shutdown()
 
 
 def test_selecting_changes_no_colors(editor):

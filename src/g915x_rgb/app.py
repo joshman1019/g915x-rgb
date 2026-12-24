@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
@@ -17,12 +18,15 @@ from .editor import Editor
 from .logging_setup import configure as configure_logging
 
 
-def build(app: QApplication) -> tuple[QQmlApplicationEngine, Editor]:
-    editor = Editor(app)
+def load_interface(editor: Editor, on_warnings: Callable[[list], None] | None = None,
+                   ) -> QQmlApplicationEngine:
+    """Open the main window; on_warnings receives problems in the interface files."""
     engine = QQmlApplicationEngine()
+    if on_warnings is not None:
+        engine.warnings.connect(on_warnings)
     engine.setInitialProperties({"editor": editor})
     engine.load(str(Path(__file__).resolve().parent / "qml" / "Main.qml"))
-    return engine, editor
+    return engine
 
 
 def main() -> int:
@@ -37,7 +41,8 @@ def main() -> int:
     ticker = QTimer(interval=500)       # lets Python see Ctrl+C
     ticker.timeout.connect(lambda: None)
     ticker.start()
-    engine, editor = build(app)
+    editor = Editor(app)
+    engine = load_interface(editor)
     if not engine.rootObjects():
         return 1
     app.aboutToQuit.connect(editor.shutdown)
