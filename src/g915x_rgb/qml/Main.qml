@@ -18,7 +18,7 @@ Kirigami.ApplicationWindow {
     height: Kirigami.Units.gridUnit * 43
     minimumWidth: Kirigami.Units.gridUnit * 36
     minimumHeight: Kirigami.Units.gridUnit * 28
-    onPageChanged: editor.setPage(pages[page])
+    onPageChanged: editor.screen.setPage(pages[page])
 
     onClosing: event => {
         if (editor.anyDirty && !closing) {

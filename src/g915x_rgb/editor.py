@@ -3,39 +3,23 @@
 from __future__ import annotations
 
 import json
-import logging
-import time
 
-from PySide6.QtCore import (
-    Property, QAbstractListModel, QModelIndex, QObject, QProcess, Qt, QTimer, Signal, Slot,
-)
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from .animation import AnimationConfig, get_animation_choices
-from .animation import ANIMATIONS, STARTUP_SECONDS, _lerp, _scale_frame
-from .auto_switch import AutoSwitchRules, Rule
+from .animation import _lerp, get_animation_choices
 from .config import get_last_profile, get_options
 from .daemon_proxy import DaemonProxy
-from .gkey_actions import (
-    GKEY_ADDRESSES,
-    action_value,
-    keys_switching_to,
-    load_gkey_actions,
-    make_action,
-    rename_profile_target,
-    save_gkey_actions,
-)
-from .keyboard_layout import (
-    ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, LAYOUT_HEIGHT, LAYOUT_WIDTH,
-)
+from .gkeys_editor import GKeysEditor
+from .history import History
+from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS
+from .login_service import LoginService
 from .profile import (
     Profile, create_default_profile, duplicate_profile, load_all_profiles_with_errors,
-    _parse_hex, _rgb_to_hex,
+    _parse_hex,
 )
-from .reactive import ReactiveOverlay
+from .rules_editor import RulesEditor
+from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
 from .transitions import get_transition_choices
-
-logger = logging.getLogger("g915x.editor")
 
 GROUP_LABELS = {
     "keys": "Main keys", "fkeys": "F keys", "modifiers": "Modifiers", "arrows": "Arrows",
@@ -44,45 +28,6 @@ GROUP_LABELS = {
 }
 TYPING = [("", "Off"), ("glow", "Glow"), ("ripple", "Ripple"),
           ("starburst", "Starburst"), ("heat", "Heat")]
-MAX_UNDO = 50
-MERGE_SECONDS = 0.8
-BLACK = (0, 0, 0)
-
-
-def _css(color) -> str:
-    return "#" + _rgb_to_hex(color)
-
-
-class KeyModel(QAbstractListModel):
-    ROLES = {Qt.UserRole + 1 + i: n for i, n in enumerate(
-        (b"name", b"label", b"keyX", b"keyY", b"keyW", b"keyH", b"address", b"lit", b"chosen"))}
-    LIT, CHOSEN = Qt.UserRole + 8, Qt.UserRole + 9
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.colors: dict = {}
-        self.selection: set[int] = set()
-
-    def roleNames(self):
-        return self.ROLES
-
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(G915X_KEYS)
-
-    def data(self, index, role=Qt.DisplayRole):
-        if not index.isValid() or not 0 <= index.row() < len(G915X_KEYS):
-            return None
-        k = G915X_KEYS[index.row()]
-        if role == self.LIT:
-            return _css(self.colors.get(k.address, BLACK))
-        if role == self.CHOSEN:
-            return k.address in self.selection
-        values = (k.name, k.label or k.name, k.x, k.y, k.w, k.h, k.address)
-        i = role - Qt.UserRole - 1
-        return values[i] if 0 <= i < len(values) else None
-
-    def refresh(self, role: int) -> None:
-        self.dataChanged.emit(self.index(0), self.index(len(G915X_KEYS) - 1), [role])
 
 
 class Editor(QObject):
@@ -91,47 +36,34 @@ class Editor(QObject):
     selectionChanged = Signal()
     statusChanged = Signal()
     optionsChanged = Signal()
-    rulesChanged = Signal()
-    loginChanged = Signal()
-    playingChanged = Signal()
     message = Signal(str)
-    windowPicked = Signal(str)
 
     def __init__(self, parent=None, daemon=None) -> None:
         super().__init__(parent)
-        self._keys = KeyModel(self)
         self._profiles: list[Profile] = []
         self._index = 0
-        self._undo: dict[int, list[dict]] = {}
-        self._redo: dict[int, list[dict]] = {}
-        self._saved: dict[int, dict] = {}
-        self._last_edit = ("", 0.0)
-        self._page = "colors"
-        self._playing = True
-        self._stream = None
-        self._stream_key = None
-        self._startup_ends = 0.0        # when a preview of the effect at login ends
-        self._cfg = AnimationConfig()
-        self._overlay = ReactiveOverlay("", BLACK)
+        self._history = History()
         self._options = get_options()
-        self._rules = AutoSwitchRules.load()
         self._status: dict = {}
-        self._login = False
+        self._screen = ScreenKeyboard(lambda: self._p, self)
+        self._keys = self._screen.model
 
         self._push = QTimer(self, singleShot=True, interval=80)
         self._push.timeout.connect(self._send_preview)
-        self._frames = QTimer(self, interval=1000 // 15)
-        self._frames.timeout.connect(self._render)
 
         self._daemon = daemon if daemon is not None else DaemonProxy(self)
         self._daemon.status.connect(self._on_status)
         self._daemon.switched.connect(self._on_switched)
-        self._daemon.windowPicked.connect(self.windowPicked)
         self._daemon.start()
 
-        self._gkey_actions: dict[int, dict] = {}
+        self._gkeys = GKeysEditor(self._daemon, lambda: {p.name for p in self._profiles}, self)
+        self._rules = RulesEditor(self._daemon, self)
+        self._login = LoginService(self)
+        for part in (self._gkeys, self._rules, self._login):
+            part.message.connect(self.message)
+
         self._load_profiles()
-        self._query_login()
+        self._login.query()
 
     # ---------- loading ----------
     def _load_profiles(self) -> None:
@@ -141,9 +73,8 @@ class Editor(QObject):
             profile = create_default_profile()
             profile.save()
             self._profiles = [profile]
-        self._gkey_actions = load_gkey_actions()
         for p in self._profiles:
-            self._saved[id(p)] = p.to_dict()
+            self._history.mark_saved(p)
         last = get_last_profile()
         self._index = next((i for i, p in enumerate(self._profiles) if p.name == last), 0)
         if result.errors:
@@ -151,71 +82,37 @@ class Editor(QObject):
             QTimer.singleShot(0, lambda: self.message.emit(f"Could not read: {names}"))
         self._refresh()
 
-    def _save_gkey_actions(self) -> bool:
-        try:
-            save_gkey_actions(self._gkey_actions)
-        except OSError as e:
-            self.message.emit(f"Could not save G-key actions: {e}")
-            return False
-
-        self._daemon.reload_gkey_actions()
-        return True
-
     @property
     def _p(self) -> Profile:
         return self._profiles[self._index]
 
     def _refresh(self) -> None:
-        self._startup_ends = 0.0        # the keyboard drops the preview too
         self.profilesChanged.emit()
         self.profileChanged.emit()
-        self._render()
+        self._screen.refresh()
 
     # ---------- editing ----------
     def _begin(self, what: str) -> None:
-        """Record an undo step; rapid edits of one control share a step."""
-        key, now = f"{id(self._p)}:{what}", time.monotonic()
-        merge = key == self._last_edit[0] and now - self._last_edit[1] < MERGE_SECONDS
-        self._last_edit = (key, now)
-        if not merge:
-            stack = self._undo.setdefault(id(self._p), [])
-            stack.append(self._p.to_dict())
-            del stack[:-MAX_UNDO]
-        self._redo.pop(id(self._p), None)
+        self._history.begin(self._p, what)
 
     def _edited(self) -> None:
         self._refresh()
         self._push.start()
 
-    def _restore(self, data: dict) -> None:
-        new = Profile.from_dict(data)
-        p = self._p
-        p.name, p.group_colors, p.key_colors = new.name, new.group_colors, new.key_colors
-        p.startup, p.ambient, p.reactive = new.startup, new.ambient, new.reactive
-        self._last_edit = ("", 0.0)
-        self._edited()
-
     @Slot()
     def undo(self) -> None:
-        stack = self._undo.get(id(self._p))
-        if stack:
-            self._redo.setdefault(id(self._p), []).append(self._p.to_dict())
-            self._restore(stack.pop())
+        if self._history.undo(self._p):
+            self._edited()
 
     @Slot()
     def redo(self) -> None:
-        stack = self._redo.get(id(self._p))
-        if stack:
-            self._undo.setdefault(id(self._p), []).append(self._p.to_dict())
-            self._restore(stack.pop())
-
-    def _is_dirty(self, p: Profile) -> bool:
-        return self._saved.get(id(p)) != p.to_dict()
+        if self._history.redo(self._p):
+            self._edited()
 
     @Slot(result=bool)
     def save(self) -> bool:
         p = self._p
-        old = (self._saved.get(id(p)) or {}).get("name")
+        old = self._history.saved_name(p)
         try:
             p.save()
         except OSError as e:
@@ -223,14 +120,12 @@ class Editor(QObject):
             return False
 
         if old and old != p.name:
-            if rename_profile_target(self._gkey_actions, old, p.name):
-                self._save_gkey_actions()
-            if self._rules.rename_profile(old, p.name):
-                self._store_rules()
+            self._gkeys.rename_profile(old, p.name)
+            self._rules.rename_profile(old, p.name)
             if self._options["lock_profile"] == old:
                 self.setOption("lock_profile", p.name)
 
-        self._saved[id(p)] = p.to_dict()
+        self._history.mark_saved(p)
         self._push.stop()
         self._daemon.apply(p.name)
         self._refresh()
@@ -241,11 +136,11 @@ class Editor(QObject):
         current = self._index
         ok = True
         for i, p in enumerate(self._profiles):
-            if self._is_dirty(p):
+            if self._history.is_dirty(p):
                 self._index = i
                 ok = self.save() and ok
         self._index = current
-        if not self._is_dirty(self._p):
+        if not self._history.is_dirty(self._p):
             self._daemon.apply(self._p.name)
         self._refresh()
         return ok
@@ -263,7 +158,7 @@ class Editor(QObject):
     def _show_selected(self, transition: str = "") -> None:
         """Show the selected profile here and on the keyboard, unsaved edits included."""
         self._push.stop()
-        if self._is_dirty(self._p):
+        if self._history.is_dirty(self._p):
             self._send_preview()
         else:
             self._daemon.apply(self._p.name, transition)
@@ -292,17 +187,15 @@ class Editor(QObject):
 
     def _names(self, p: Profile) -> set[str]:
         """The names that point to a profile: its own, and the saved one if renamed since."""
-        return {p.name, (self._saved.get(id(p)) or p.to_dict())["name"]}
+        return {p.name, self._history.saved_name(p) or p.name}
 
     @Slot(result="QVariantMap")
     def profileUses(self) -> dict:
         """What deleting the selected profile would also change."""
         names = self._names(self._p)
         return {
-            "rules": [r.class_regex or r.title_contains or ""
-                      for r in self._rules.rules if r.profile in names],
-            "gkeys": [KEY_BY_ADDRESS[a].name
-                      for a in keys_switching_to(self._gkey_actions, names)],
+            "rules": self._rules.patterns_for(names),
+            "gkeys": self._gkeys.keys_for(names),
             "fallback": self._rules.fallback in names,
             "lock": (self._options["lock_action"] == "profile"
                      and self._options["lock_profile"] in names),
@@ -310,12 +203,8 @@ class Editor(QObject):
 
     def _forget_profile(self, names: set[str]) -> None:
         """Clear everything that points to a deleted profile."""
-        if self._rules.remove_profiles(names):
-            self._store_rules()
-        if keys := keys_switching_to(self._gkey_actions, names):
-            for address in keys:
-                del self._gkey_actions[address]
-            self._save_gkey_actions()
+        self._rules.forget_profiles(names)
+        self._gkeys.forget_profiles(names)
         if self._options["lock_profile"] in names:
             if self._options["lock_action"] == "profile":
                 self.setOption("lock_action", "off")
@@ -333,8 +222,7 @@ class Editor(QObject):
             self.message.emit(f"Could not delete: {e.strerror or e}")
             return
         self._forget_profile(self._names(p))
-        for store in (self._undo, self._redo, self._saved):
-            store.pop(id(p), None)
+        self._history.forget(p)
         self._profiles.remove(p)
         self._index = min(self._index, len(self._profiles) - 1)
         self._show_selected()
@@ -347,14 +235,14 @@ class Editor(QObject):
 
     @Slot(int)
     def keyClicked(self, address: int) -> None:
-        if self._page == "typing":
-            self._overlay.trigger(address)
-        elif self._page == "colors":
+        if self._screen.page == "typing":
+            self._screen.press(address)
+        elif self._screen.page == "colors":
             self._select(self._keys.selection ^ {address})
 
     @Slot(float, float, float, float, bool)
     def selectArea(self, x1, y1, x2, y2, add) -> None:
-        if self._page != "colors":
+        if self._screen.page != "colors":
             return
         inside = {k.address for k in G915X_KEYS
                   if x1 <= k.x + k.w / 2 <= x2 and y1 <= k.y + k.h / 2 <= y2}
@@ -437,102 +325,7 @@ class Editor(QObject):
             self._push.stop()
             self._send_preview()
         self._daemon.preview_startup(json.dumps(self._p.startup.to_dict()))
-        self._startup_ends = time.monotonic() + STARTUP_SECONDS
-        self._stream_key = None
-        self._render()
-
-    @Slot(int, str, str)
-    def setGKeyAction(self, address: int, action_type: str, value: str) -> None:
-        """Assign a G key's action and save it at once; it is not part of undo.
-
-        value is the target profile, the keys to press or the text to type.
-        """
-        if address not in GKEY_ADDRESSES:
-            return
-
-        if action_type == "":
-            action = None
-        else:
-            action = make_action(action_type,
-                                 value if action_type == "text" else value.strip())
-            if action is None or (action_type == "switch_profile"
-                                  and value not in {p.name for p in self._profiles}):
-                return
-
-        if self._gkey_actions.get(address) == action:
-            return
-
-        previous = self._gkey_actions.get(address)
-
-        if action is None:
-            self._gkey_actions.pop(address, None)
-        else:
-            self._gkey_actions[address] = action
-
-        if not self._save_gkey_actions():
-            if previous is None:
-                self._gkey_actions.pop(address, None)
-            else:
-                self._gkey_actions[address] = previous
-            return
-
-        self._refresh()
-
-    @Slot(int, QKeySequence)
-    def setGKeyKeys(self, address: int, keys: QKeySequence) -> None:
-        """Assign keys recorded on the G keys page; clearing them removes the action."""
-        text = keys.toString(QKeySequence.SequenceFormat.PortableText)
-        self.setGKeyAction(address, "keys" if text else "", text)
-
-    @Slot()
-    def retryMacroAccess(self) -> None:
-        self._daemon.retry_macro_access()
-
-    @Slot()
-    def openShortcutSettings(self) -> None:
-        """Open KDE's shortcut settings, where G keys can run commands."""
-        if not QProcess.startDetached("systemsettings", ["kcm_keys"])[0]:
-            self.message.emit("Could not open KDE's shortcut settings")
-
-    @Slot(str)
-    def setPage(self, page: str) -> None:
-        self._page = page
-        self._render()
-
-    @Slot(bool)
-    def setPlaying(self, playing: bool) -> None:
-        self._playing = playing
-        self.playingChanged.emit()
-        self._render()
-
-    def _render(self) -> None:
-        """Update the on-screen keyboard, animating only where it shows."""
-        p = self._p
-        previewing = time.monotonic() < self._startup_ends
-        effect = p.startup if previewing else p.ambient
-        animate = self._page == "effects" and effect.name in ANIMATIONS
-        frame = p.get_all_key_colors()
-        if animate:
-            self._cfg.primary, self._cfg.secondary = effect.primary, effect.secondary
-            self._cfg.speed, self._cfg.intensity = effect.speed, effect.intensity
-            if self._stream_key != effect.name:
-                self._stream = ANIMATIONS[effect.name][1](self._cfg)
-                self._stream_key = effect.name
-            frame = _scale_frame(next(self._stream)[0], effect.intensity)
-        else:
-            self._stream = self._stream_key = None
-        typing = self._page == "typing" and bool(p.reactive.effect)
-        if typing:
-            o = self._overlay
-            o.effect, o.color, o.intensity = p.reactive.effect, p.reactive.color, p.reactive.intensity
-            for a, (color, alpha) in o(time.monotonic()).items():
-                frame[a] = _lerp(frame.get(a, BLACK), color, alpha)
-        if frame != self._keys.colors:
-            self._keys.colors = frame
-            self._keys.refresh(KeyModel.LIT)
-        run = (animate and (self._playing or previewing)) or typing
-        if run != self._frames.isActive():
-            self._frames.start() if run else self._frames.stop()
+        self._screen.play_startup()
 
     # ---------- service ----------
     def _on_status(self, status: dict) -> None:
@@ -541,7 +334,7 @@ class Editor(QObject):
 
     def _on_switched(self, name: str, reason: str) -> None:
         # Follow automatic switches, but never away from unsaved work.
-        if (reason.startswith("window:") or reason == "gkey") and not self._is_dirty(self._p):
+        if (reason.startswith("window:") or reason == "gkey") and not self._history.is_dirty(self._p):
             for i, p in enumerate(self._profiles):
                 if p.name == name and i != self._index:
                     self._index = i
@@ -558,75 +351,9 @@ class Editor(QObject):
         self._daemon.set_option(name, json.dumps(value))
         self.optionsChanged.emit()
 
-    # ---------- rules ----------
-    def _store_rules(self) -> None:
-        try:
-            self._rules.save()
-        except OSError as e:
-            self.message.emit(f"Could not save rules: {e.strerror or e}")
-        self._daemon.reload_rules()
-        self.rulesChanged.emit()
-
-    @Slot(bool)
-    def setRulesEnabled(self, enabled: bool) -> None:
-        self._rules.enabled = enabled
-        self._store_rules()
-
-    @Slot(str, str)
-    def addRule(self, pattern: str, profile: str) -> None:
-        if pattern.strip() and profile:
-            self._rules.rules.append(Rule(profile=profile, class_regex=pattern.strip()))
-            self._store_rules()
-
-    @Slot(str)
-    def setFallback(self, profile: str) -> None:
-        """The profile for windows no rule matches; empty keeps the chosen one."""
-        self._rules.fallback = profile or None
-        self._store_rules()
-
-    @Slot(int, str, str)
-    def updateRule(self, index: int, field: str, value: str) -> None:
-        if 0 <= index < len(self._rules.rules) and field in ("profile", "transition", "class_regex"):
-            if field == "class_regex" and not value.strip():
-                return
-            setattr(self._rules.rules[index], field, value)
-            self._store_rules()
-
-    @Slot(int)
-    def removeRule(self, index: int) -> None:
-        if 0 <= index < len(self._rules.rules):
-            del self._rules.rules[index]
-            self._store_rules()
-
-    @Slot()
-    def pickWindow(self) -> None:
-        self._daemon.pick_window()
-
-    # ---------- login service ----------
-    def _systemctl(self, args: list[str], done) -> None:
-        proc = QProcess(self)
-        proc.finished.connect(lambda code, _status: (done(code, proc), proc.deleteLater()))
-        proc.errorOccurred.connect(lambda _e: proc.deleteLater())
-        proc.start("systemctl", ["--user", *args])
-
-    def _query_login(self) -> None:
-        def done(code, _proc) -> None:
-            self._login = code == 0
-            self.loginChanged.emit()
-        self._systemctl(["is-enabled", "--quiet", "g915x-rgb.service"], done)
-
-    @Slot(bool)
-    def setLogin(self, enabled: bool) -> None:
-        def done(code, proc) -> None:
-            if code:
-                error = bytes(proc.readAllStandardError()).decode(errors="replace").strip()
-                self.message.emit(error or "Could not change the login service")
-            self._query_login()
-        self._systemctl(["enable" if enabled else "disable", "g915x-rgb.service"], done)
-
     def shutdown(self) -> None:
         self._push.stop()
-        self._frames.stop()
+        self._screen.stop()
         self._daemon.stop_preview()
 
     # ---------- properties ----------
@@ -634,32 +361,23 @@ class Editor(QObject):
         out = []
         for p in self._profiles:
             colors = p.get_all_key_colors()
-            strip = [_css(colors[a]) for a in ALL_ADDRESSES[::12]]
-            out.append({"name": p.name, "strip": strip, "dirty": self._is_dirty(p)})
+            strip = [css_color(colors[a]) for a in ALL_ADDRESSES[::12]]
+            out.append({"name": p.name, "strip": strip, "dirty": self._history.is_dirty(p)})
         return out
 
     def _get_profile(self):
         def anim(a):
-            return {"name": a.name, "primary": _css(a.primary), "secondary": _css(a.secondary),
+            return {"name": a.name, "primary": css_color(a.primary), "secondary": css_color(a.secondary),
                     "speed": a.speed, "intensity": a.intensity}
         p = self._p
         return {
-            "name": p.name, "index": self._index, "dirty": self._is_dirty(p),
-            "canUndo": bool(self._undo.get(id(p))), "canRedo": bool(self._redo.get(id(p))),
+            "name": p.name, "index": self._index, "dirty": self._history.is_dirty(p),
+            "canUndo": self._history.can_undo(p), "canRedo": self._history.can_redo(p),
             "ambient": anim(p.ambient), "startup": anim(p.startup),
-            "reactive": {"effect": p.reactive.effect, "color": _css(p.reactive.color),
+            "reactive": {"effect": p.reactive.effect, "color": css_color(p.reactive.color),
                          "intensity": p.reactive.intensity},
-            "gkeys": [
-                {
-                    "address": address,
-                    "name": KEY_BY_ADDRESS[address].name,
-                    "type": self._gkey_actions.get(address, {}).get("type", ""),
-                    "value": action_value(self._gkey_actions.get(address)),
-                }
-                for address in GKEY_ADDRESSES
-            ],
             "groups": [{"id": g, "label": label, "count": len(KEY_GROUPS[g]),
-                        "color": _css(p.group_colors.get(g, BLACK))}
+                        "color": css_color(p.group_colors.get(g, BLACK))}
                        for g, label in GROUP_LABELS.items()],
         }
 
@@ -667,17 +385,12 @@ class Editor(QObject):
         chosen = self._keys.selection
         first = next((a for a in ALL_ADDRESSES if a in chosen), None)
         color = self._p.get_effective_color(first) if first is not None else (255, 255, 255)
-        return {"count": len(chosen), "color": _css(color)}
+        return {"count": len(chosen), "color": css_color(color)}
 
-    def _get_rules(self):
-        return {"enabled": self._rules.enabled, "fallback": self._rules.fallback or "", "items": [
-            {"pattern": r.class_regex or "", "profile": r.profile,
-             "transition": r.transition or self._rules.transition}
-            for r in self._rules.rules]}
-
-    keys = Property(QObject, lambda self: self._keys, constant=True)
-    layoutWidth = Property(float, lambda self: LAYOUT_WIDTH, constant=True)
-    layoutHeight = Property(float, lambda self: LAYOUT_HEIGHT, constant=True)
+    screen = Property(QObject, lambda self: self._screen, constant=True)
+    gkeys = Property(QObject, lambda self: self._gkeys, constant=True)
+    rules = Property(QObject, lambda self: self._rules, constant=True)
+    login = Property(QObject, lambda self: self._login, constant=True)
     effects = Property("QVariantList", lambda self: [
         {"id": n, "label": n.capitalize(), "detail": d.split("—")[-1].strip()}
         for n, d in get_animation_choices()], constant=True)
@@ -691,8 +404,5 @@ class Editor(QObject):
     selection = Property("QVariantMap", _get_selection, notify=selectionChanged)
     status = Property("QVariantMap", lambda self: self._status, notify=statusChanged)
     options = Property("QVariantMap", lambda self: dict(self._options), notify=optionsChanged)
-    rules = Property("QVariantMap", _get_rules, notify=rulesChanged)
-    login = Property(bool, lambda self: self._login, notify=loginChanged)
-    playing = Property(bool, lambda self: self._playing, notify=playingChanged)
-    anyDirty = Property(bool, lambda self: any(map(self._is_dirty, self._profiles)),
+    anyDirty = Property(bool, lambda self: any(map(self._history.is_dirty, self._profiles)),
                         notify=profilesChanged)
