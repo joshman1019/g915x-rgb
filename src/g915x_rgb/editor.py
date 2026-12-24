@@ -12,7 +12,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QKeySequence
 
 from .animation import AnimationConfig, get_animation_choices
-from .animation import ANIMATIONS, _lerp, _scale_frame
+from .animation import ANIMATIONS, STARTUP_SECONDS, _lerp, _scale_frame
 from .auto_switch import AutoSwitchRules, Rule
 from .config import get_last_profile, get_options
 from .daemon_proxy import DaemonProxy
@@ -110,6 +110,7 @@ class Editor(QObject):
         self._playing = True
         self._stream = None
         self._stream_key = None
+        self._startup_ends = 0.0        # when a preview of the effect at login ends
         self._cfg = AnimationConfig()
         self._overlay = ReactiveOverlay("", BLACK)
         self._options = get_options()
@@ -165,6 +166,7 @@ class Editor(QObject):
         return self._profiles[self._index]
 
     def _refresh(self) -> None:
+        self._startup_ends = 0.0        # the keyboard drops the preview too
         self.profilesChanged.emit()
         self.profileChanged.emit()
         self._render()
@@ -428,6 +430,17 @@ class Editor(QObject):
         setattr(target, field, value)
         self._edited()
 
+    @Slot()
+    def previewStartup(self) -> None:
+        """Play the effect at login once, on the keyboard and on screen."""
+        if self._push.isActive():       # a late edit would cut the effect off
+            self._push.stop()
+            self._send_preview()
+        self._daemon.preview_startup(json.dumps(self._p.startup.to_dict()))
+        self._startup_ends = time.monotonic() + STARTUP_SECONDS
+        self._stream_key = None
+        self._render()
+
     @Slot(int, str, str)
     def setGKeyAction(self, address: int, action_type: str, value: str) -> None:
         """Assign a G key's action and save it at once; it is not part of undo.
@@ -495,16 +508,17 @@ class Editor(QObject):
     def _render(self) -> None:
         """Update the on-screen keyboard, animating only where it shows."""
         p = self._p
-        amb = p.ambient
-        animate = self._page == "effects" and amb.name in ANIMATIONS
+        previewing = time.monotonic() < self._startup_ends
+        effect = p.startup if previewing else p.ambient
+        animate = self._page == "effects" and effect.name in ANIMATIONS
         frame = p.get_all_key_colors()
         if animate:
-            self._cfg.primary, self._cfg.secondary = amb.primary, amb.secondary
-            self._cfg.speed, self._cfg.intensity = amb.speed, amb.intensity
-            if self._stream_key != amb.name:
-                self._stream = ANIMATIONS[amb.name][1](self._cfg)
-                self._stream_key = amb.name
-            frame = _scale_frame(next(self._stream)[0], amb.intensity)
+            self._cfg.primary, self._cfg.secondary = effect.primary, effect.secondary
+            self._cfg.speed, self._cfg.intensity = effect.speed, effect.intensity
+            if self._stream_key != effect.name:
+                self._stream = ANIMATIONS[effect.name][1](self._cfg)
+                self._stream_key = effect.name
+            frame = _scale_frame(next(self._stream)[0], effect.intensity)
         else:
             self._stream = self._stream_key = None
         typing = self._page == "typing" and bool(p.reactive.effect)
@@ -516,7 +530,7 @@ class Editor(QObject):
         if frame != self._keys.colors:
             self._keys.colors = frame
             self._keys.refresh(KeyModel.LIT)
-        run = (animate and self._playing) or typing
+        run = (animate and (self._playing or previewing)) or typing
         if run != self._frames.isActive():
             self._frames.start() if run else self._frames.stop()
 

@@ -23,7 +23,7 @@ import dbus.service
 from gi.repository import GLib
 
 from . import APP_ID
-from .animation import ANIMATIONS, AnimationConfig
+from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig
 from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
 from .config import get_last_profile, get_options, set_last_profile, set_option
@@ -31,6 +31,7 @@ from .gkey_actions import get_profile_switch_target, load_gkey_actions, uses_typ
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
 from .logging_setup import configure as configure_logging
+from .login import first_since_login
 from .macros import plan_keys, plan_text
 from .profile import (
     AnimationProfile,
@@ -51,7 +52,6 @@ SETTLE_SECONDS = 2
 BATTERY_SECONDS = 60
 LOW_BATTERY = 15
 IDLE_BRIGHTNESS = 0.15
-STARTUP_SECONDS = 3.0
 TRANSITION_SECONDS = 0.6
 
 BLACK_FRAME = dict.fromkeys(ALL_ADDRESSES, (0, 0, 0))
@@ -150,8 +150,7 @@ class Controller:
                 set_last_profile(profile.name)
             except OSError as e:
                 logger.warning("could not remember the profile: %s", e)
-        self._show(profile, transition=transition,
-                   startup=reason in ("boot", "reconnect"))
+        self._show(profile, transition=transition)
         self.on_switched(profile.name, reason)
         self.emit_status()
         return True
@@ -174,7 +173,33 @@ class Controller:
                 self._show(self._current)
             self._apply_rules()
 
-    def _show(self, profile: Profile, *, transition: str = "", startup: bool = False) -> None:
+    def preview_startup(self, payload: str) -> bool:
+        """Play an unsaved effect at login once, then return to what is shown."""
+        try:
+            effect = AnimationProfile.from_dict(json.loads(payload))
+        except (KeyError, ValueError, TypeError, AttributeError) as e:
+            logger.warning("bad effect preview: %s", e)
+            return False
+        return self._play_startup(effect)
+
+    def _play_startup(self, effect: AnimationProfile) -> bool:
+        if self._shown is None or effect.name not in ANIMATIONS:
+            return False
+        self._generation += 1       # a transition ending now must not replace the effect
+        generation = self._generation
+        self._renderer.play_one_shot(
+            effect.name, _animation_config(effect), duration=STARTUP_SECONDS,
+            on_done=lambda: self._defer(self._start_ambient, generation))
+        return True
+
+    def _start_ambient(self, generation: int) -> bool:
+        """Start the shown profile's background effect, unless something newer is shown."""
+        ambient = self._shown.ambient
+        if generation == self._generation and ambient.name in ANIMATIONS:
+            self._renderer.start_ambient(ambient.name, _animation_config(ambient))
+        return False
+
+    def _show(self, profile: Profile, *, transition: str = "") -> None:
         if self._lock_shown is not None and profile is not self._lock_shown:
             return      # the lock profile stays until unlock, which shows the current one
         self._generation += 1
@@ -183,25 +208,14 @@ class Controller:
         frame = profile.get_all_key_colors()
         ambient = profile.ambient if profile.ambient.name in ANIMATIONS else None
 
-        def start_ambient() -> bool:
-            # A newer profile may have been shown while this one played in.
-            if generation == self._generation and ambient is not None:
-                self._renderer.start_ambient(ambient.name, _animation_config(ambient))
-            return False
-
         self._configure_reactive()
 
-        if startup and profile.startup.name in ANIMATIONS:
-            self._renderer.set_base(frame)
-            self._renderer.play_one_shot(
-                profile.startup.name, _animation_config(profile.startup),
-                duration=STARTUP_SECONDS, on_done=lambda: self._defer(start_ambient))
-        elif transition in TRANSITIONS:
+        if transition in TRANSITIONS:
             # Capture the visible frame before replacing what is underneath.
             self._renderer.start_transition(
                 transition, frame, duration=TRANSITION_SECONDS,
                 cfg=TransitionConfig(duration=TRANSITION_SECONDS),
-                on_complete=lambda: self._defer(start_ambient))
+                on_complete=lambda: self._defer(self._start_ambient, generation))
             self._renderer.stop_ambient()
             self._renderer.set_base(frame)
         else:
@@ -213,7 +227,7 @@ class Controller:
                 self._renderer.update_ambient_config(**asdict(_animation_config(ambient)))
             else:
                 self._renderer.stop_ambient()
-                start_ambient()
+                self._start_ambient(generation)
 
     # ---------- device ----------
     def poll_device(self) -> bool:
@@ -249,7 +263,6 @@ class Controller:
             return False
         self.status.connected, self.status.access_denied = True, False
         logger.info("keyboard connected")
-        self._renderer.start()
         self.poll_battery()
         target = (self.find_profile(self._chosen or "") or self._current
                   or self.find_profile(get_last_profile() or ""))
@@ -262,6 +275,10 @@ class Controller:
         self._current = target
         self.set_profile(target.name, reason="reconnect")
         self._apply_rules()
+        if first_since_login():
+            # After the rules, which may have switched to another profile.
+            self._play_startup(self._shown.startup)
+        self._renderer.start()
         return True
 
     def disconnect(self) -> None:
@@ -545,6 +562,10 @@ class Service(dbus.service.Object):
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
     def StopPreview(self):
         self._c.stop_preview()
+
+    @dbus.service.method(BUS_NAME, in_signature="s", out_signature="b")
+    def PreviewStartup(self, payload):
+        return self._c.preview_startup(str(payload))
 
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="s")
     def ReloadProfiles(self):

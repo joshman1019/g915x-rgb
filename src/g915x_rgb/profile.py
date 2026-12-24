@@ -7,7 +7,7 @@ so older profiles keep working after the schema bump.
 A v2 profile carries:
 
 * group/key colors (unchanged from v1)
-* a startup-animation config that plays once when the profile is applied
+* a startup-animation config that plays once after each login
 * an optional ambient-animation config that loops continuously while the
   profile is active
 * an optional reactive-overlay config (typing effects)

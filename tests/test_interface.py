@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 pytest.importorskip("PySide6.QtQuick")
+from PySide6.QtCore import QObject  # noqa: E402
 from PySide6.QtQml import QQmlExpression, qmlContext  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -38,21 +39,34 @@ def test_page_shows_without_warnings(interface, editor, page):
     assert warnings == []
 
 
+def evaluate(item, code):
+    return QQmlExpression(qmlContext(item), item, code).evaluate()[0]
+
+
 def test_deleting_says_what_else_changes(interface, editor):
     window, warnings = interface
 
-    def evaluate(code):
-        return QQmlExpression(qmlContext(window), window, code).evaluate()[0]
-
-    evaluate("deleteDialog.open()")
-    assert evaluate("deleteDialog.effects.join('|')") == ""
-    evaluate("deleteDialog.close()")
+    evaluate(window, "deleteDialog.open()")
+    assert evaluate(window, "deleteDialog.effects.join('|')") == ""
+    evaluate(window, "deleteDialog.close()")
 
     editor.addRule("konsole", "One")
     editor.setGKeyAction(0xB4, "switch_profile", "One")
-    evaluate("deleteDialog.open()")
-    assert evaluate("deleteDialog.effects.join('|')") == (
+    evaluate(window, "deleteDialog.open()")
+    assert evaluate(window, "deleteDialog.effects.join('|')") == (
         "App rules removed: konsole|G keys cleared: G1")
-    evaluate("deleteDialog.accept()")
+    evaluate(window, "deleteDialog.accept()")
     assert editor.profile["name"] == "Two"
+    assert warnings == []
+
+
+def test_colors_page_offers_to_turn_off_a_covering_effect(interface, editor):
+    window, warnings = interface
+    message = window.findChild(QObject, "coveringEffect")
+    assert not message.property("visible")
+    editor.setEffect("ambient", "name", "plasma")
+    assert message.property("visible") and "Plasma" in message.property("text")
+    evaluate(message, "actions[0].trigger()")
+    assert editor.profile["ambient"]["name"] == ""
+    assert not message.property("visible")
     assert warnings == []

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from g915x_rgb.auto_switch import AutoSwitchRules
@@ -192,3 +194,33 @@ def test_automatic_switch_never_leaves_unsaved_work(editor):
     editor.setEffect("ambient", "name", "fire")
     editor._on_switched("One", "window:steam")
     assert editor.profile["name"] == "Two"
+
+
+def test_login_effect_preview_shows_unsaved_edits(editor, monkeypatch):
+    import g915x_rgb.editor as module
+    editor.setPage("effects")
+    editor.setEffect("startup", "name", "plasma")
+    colors = editor._p.get_all_key_colors()
+    assert editor._keys.colors == colors
+    editor._daemon.calls.clear()
+
+    editor.setPlaying(False)            # pauses the background effect only
+    editor.previewStartup()
+    # The waiting edit goes first: sent later, it would cut the effect off.
+    assert [call[0] for call in editor._daemon.calls] == ["preview", "preview_startup"]
+    assert json.loads(editor._daemon.calls[1][1])["name"] == "plasma"
+    assert not editor._push.isActive()
+    assert editor._keys.colors != colors and editor._frames.isActive()
+
+    now = module.time.monotonic()
+    monkeypatch.setattr(module.time, "monotonic", lambda: now + module.STARTUP_SECONDS)
+    editor._render()
+    assert editor._keys.colors == colors and not editor._frames.isActive()
+
+
+def test_an_edit_ends_the_login_effect_preview(editor):
+    editor.setPage("effects")
+    editor.setEffect("startup", "name", "plasma")
+    editor.previewStartup()
+    editor.setEffect("startup", "speed", 2.0)
+    assert editor._keys.colors == editor._p.get_all_key_colors()

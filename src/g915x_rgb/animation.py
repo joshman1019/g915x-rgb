@@ -68,6 +68,8 @@ ALL_KEYS: list[int] = [k.address for k in G915X_KEYS]
 OFF: RGB = (0, 0, 0)
 # Time between generated frames; playback blends between them.
 DT = 1.0 / 15.0
+# How long a profile's effect at login plays.
+STARTUP_SECONDS = 3.0
 
 
 def all_off_frame() -> Frame:
