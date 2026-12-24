@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests on Arch Linux
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # The package's own lists, so a dependency missing there fails here.
+      - name: Install the package's dependencies
+        shell: bash
+        run: |
+          source packaging/PKGBUILD
+          pacman -Syu --noconfirm --needed "${depends[@]}" "${checkdepends[@]}"
+
+      # Tests skip themselves when a dependency is missing; here none may.
+      - name: Run the tests
+        shell: bash
+        run: |
+          python -m pytest -q -rs | tee results.txt
+          ! grep -q '^SKIPPED' results.txt
