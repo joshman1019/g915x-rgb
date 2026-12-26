@@ -19,6 +19,7 @@ test = ["pytest"]
 [project.scripts]
 g915x-rgb-apply = "g915x_rgb.apply:main"
 g915x-rgb-daemon = "g915x_rgb.daemon:main"
+g915x-rgbctl = "g915x_rgb.ctl:main"
 
 [project.gui-scripts]
 g915x-rgb = "g915x_rgb.app:main"

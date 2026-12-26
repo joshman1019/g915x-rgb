@@ -32,6 +32,15 @@ GridLayout {
     Panel {
         title: qsTr("Select keys")
         Layout.preferredWidth: 3
+        actions: QQC2.Button {
+            text: qsTr("Same color")
+            icon.name: "edit-select"
+            enabled: root.editor.selection.count > 0
+            onClicked: root.editor.selectSameColor()
+            QQC2.ToolTip.text: qsTr("Select every key with the color of the selected ones")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
         GridLayout {
             columns: 2
             Layout.fillWidth: true
@@ -108,10 +117,50 @@ GridLayout {
                 onPicked: color => root.second = color
             }
             QQC2.Button {
+                id: blend
                 Layout.fillWidth: true
-                text: qsTr("Blend across")
+                text: qsTr("Blend…")
                 icon.name: "color-gradient"
-                onClicked: root.editor.blend(first.value.toString(), root.second.toString())
+                down: pressed || directions.visible
+                onClicked: directions.popup(this, 0, height)
+                function run(direction: string): void {
+                    root.editor.blend(first.value.toString(), root.second.toString(), direction);
+                }
+                QQC2.Menu {
+                    id: directions
+                    QQC2.MenuItem { text: qsTr("Left to right"); onTriggered: blend.run("across") }
+                    QQC2.MenuItem { text: qsTr("Top to bottom"); onTriggered: blend.run("down") }
+                    QQC2.MenuItem { text: qsTr("From the middle"); onTriggered: blend.run("outward") }
+                }
+            }
+
+            QQC2.Label { text: qsTr("Brightness") }
+            QQC2.Button { Layout.fillWidth: true; text: qsTr("Darker"); onClicked: root.editor.scaleBrightness(0.8) }
+            QQC2.Button { Layout.fillWidth: true; text: qsTr("Brighter"); onClicked: root.editor.scaleBrightness(1.25) }
+
+            QQC2.Label { visible: recent.count > 0; text: qsTr("Recent") }
+            Flow {
+                visible: recent.count > 0
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    id: recent
+                    model: root.editor.recentColors
+                    delegate: QQC2.AbstractButton {
+                        required property string modelData
+                        width: Kirigami.Units.iconSizes.smallMedium
+                        height: width
+                        Accessible.name: qsTr("Use color %1").arg(modelData)
+                        onClicked: root.editor.fill(modelData)
+                        contentItem: Rectangle {
+                            radius: Kirigami.Units.cornerRadius
+                            color: parent.modelData
+                            border.width: parent.hovered || parent.visualFocus ? 2 : 1
+                            border.color: parent.hovered || parent.visualFocus ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                        }
+                    }
+                }
             }
         }
     }

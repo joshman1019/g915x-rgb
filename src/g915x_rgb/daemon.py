@@ -15,7 +15,8 @@ import logging
 import os
 import signal
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 
 import dbus
 import dbus.mainloop.glib
@@ -23,10 +24,16 @@ import dbus.service
 from gi.repository import GLib
 
 from . import APP_ID
-from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig
-from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
+from .animation import ANIMATIONS, STARTUP_SECONDS
+from .auto_switch import AutoSwitchRules
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
-from .config import get_last_profile, get_options, set_last_profile, set_option
+from .config import (
+    OPTION_CHOICES,
+    get_last_profile,
+    get_options,
+    set_last_profile,
+    set_option,
+)
 from .gkey_actions import (
     DEFAULT_SET,
     NO_SET,
@@ -36,6 +43,9 @@ from .gkey_actions import (
 )
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
+from .launch import launch
+from .layers import effect_config
+from .lock_keys import LockKeys
 from .logging_setup import configure as configure_logging
 from .login import first_since_login
 from .macros import plan_keys, plan_text
@@ -47,8 +57,10 @@ from .profile import (
 )
 from .reactive import HAVE_EVDEV, KeyEventReader, ReactiveOverlay, find_keyboard_event_devices
 from .renderer import Renderer
+from .schedule import LIGHTS_OFF, UNCHANGED, Schedule
 from .transitions import TRANSITIONS, TransitionConfig
 from .virtual_keyboard import VirtualKeyboard
+from .window_sources import WindowSource, detect_compositor, window_source
 
 BUS_NAME = "org.g915xrgb.Controller"
 OBJECT_PATH = "/org/g915xrgb/Controller"
@@ -56,19 +68,17 @@ OBJECT_PATH = "/org/g915xrgb/Controller"
 POLL_SECONDS = 2
 SETTLE_SECONDS = 2
 BATTERY_SECONDS = 60
+LOCK_KEYS_MS = 200
+SCHEDULE_SECONDS = 10
 LOW_BATTERY = 15
 IDLE_BRIGHTNESS = 0.15
+BRIGHTNESS_STEP = 10
 TRANSITION_SECONDS = 0.6
 
 BLACK_FRAME = dict.fromkeys(ALL_ADDRESSES, (0, 0, 0))
 GKEYS = [k.address for k in KEY_GROUPS["gkeys"]]
 
 logger = logging.getLogger("g915x.daemon")
-
-
-def _animation_config(p: AnimationProfile) -> AnimationConfig:
-    return AnimationConfig(primary=p.primary, secondary=p.secondary,
-                           speed=p.speed, intensity=p.intensity)
 
 
 @dataclass
@@ -82,6 +92,7 @@ class Status:
     idle_available: bool = True
     auto_switch: bool = False
     macro_access: str = ""          # permission to type macros; see virtual_keyboard
+    options: dict = field(default_factory=dict)
 
 
 class Controller:
@@ -93,9 +104,12 @@ class Controller:
         self._keyboard = keyboard               # VirtualKeyboard, made when first needed
         self._renderer = Renderer(self._kb)
         self._renderer.set_filter(self._post_process)
-        self.status = Status()
         self.options = get_options()
+        self.status = Status(options=self.options)
+        self._lock_keys = LockKeys()
+        self._lock_keys.set_colors(self.options)
         self.rules = AutoSwitchRules.load()
+        self._schedule = Schedule.load()
         self.on_status = lambda status: None
         self.on_switched = lambda name, reason: None
 
@@ -114,7 +128,7 @@ class Controller:
         self._idle = False
         self._reactive: ReactiveOverlay | None = None
         self._reader: KeyEventReader | None = None
-        self._window_source: KWinSource | None = None
+        self._window_source: WindowSource | None = None
         self._last_window = ("", "")
         self._chosen: str | None = None         # picked by the person, not a rule
         self._idle_watch: tuple[IdleWatcher, int] | None = None
@@ -174,6 +188,15 @@ class Controller:
         self.emit_status()
         return True
 
+    def step_profile(self, step: int, reason: str = "command") -> bool:
+        """Switch to a profile further along the list, going round at its ends."""
+        if not self._profiles:
+            return False
+        names = [p.name for p in self._profiles]
+        current = names.index(self._current.name) if (
+            self._current is not None and self._current.name in names) else 0
+        return self.set_profile(names[(current + step) % len(names)], reason=reason)
+
     def preview(self, payload: str) -> bool:
         """Show an unsaved profile without making it current."""
         try:
@@ -207,7 +230,7 @@ class Controller:
         self._generation += 1       # a transition ending now must not replace the effect
         generation = self._generation
         self._renderer.play_one_shot(
-            effect.name, _animation_config(effect), duration=STARTUP_SECONDS,
+            effect.name, effect_config(effect), duration=STARTUP_SECONDS,
             on_done=lambda: self._defer(self._start_ambient, generation))
         return True
 
@@ -215,7 +238,7 @@ class Controller:
         """Start the shown profile's background effect, unless something newer is shown."""
         ambient = self._shown.ambient
         if generation == self._generation and ambient.name in ANIMATIONS:
-            self._renderer.start_ambient(ambient.name, _animation_config(ambient))
+            self._renderer.start_ambient(ambient.name, effect_config(ambient))
         return False
 
     def _show(self, profile: Profile, *, transition: str = "") -> None:
@@ -237,13 +260,15 @@ class Controller:
                 on_complete=lambda: self._defer(self._start_ambient, generation))
             self._renderer.stop_ambient()
             self._renderer.set_base(frame)
+            self._renderer.set_layers(profile.layers)
         else:
             self._renderer.set_base(frame)
+            self._renderer.set_layers(profile.layers)
             same = (previous is not None and ambient is not None
                     and previous.ambient.name == ambient.name
                     and self._renderer.ambient_name() == ambient.name)
             if same:
-                self._renderer.update_ambient_config(**asdict(_animation_config(ambient)))
+                self._renderer.update_ambient_config(**asdict(effect_config(ambient)))
             else:
                 self._renderer.stop_ambient()
                 self._start_ambient(generation)
@@ -310,6 +335,11 @@ class Controller:
         self.status.battery_charging = False
         self.emit_status()
 
+    def poll_lock_keys(self) -> bool:
+        if self._kb.is_connected:
+            self._lock_keys.poll()
+        return True
+
     def poll_battery(self) -> bool:
         if self._kb.is_connected:
             try:
@@ -326,13 +356,16 @@ class Controller:
 
     # ---------- final pass over every frame (renderer thread) ----------
     def _post_process(self, frame: dict) -> dict:
-        if self._dark:
+        if self._dark or not self.options["lights_on"]:
             return BLACK_FRAME
         low = 0 <= self.status.battery_percent <= LOW_BATTERY
+        if lit := self._lock_keys.lit:
+            frame = {**frame, **lit}
         if self.options["battery_gkeys"] and low and not self.status.battery_charging:
             frame = {**frame, **dict.fromkeys(GKEYS, (255, 0, 0))}
-        if self._idle:
-            frame = {a: tuple(int(v * IDLE_BRIGHTNESS) for v in c) for a, c in frame.items()}
+        level = self.options["brightness"] / 100 * (IDLE_BRIGHTNESS if self._idle else 1)
+        if level < 1:
+            frame = {a: tuple(int(v * level) for v in c) for a, c in frame.items()}
         return frame
 
     def set_locked(self, locked: bool) -> None:
@@ -362,10 +395,18 @@ class Controller:
     def set_option(self, name: str, value) -> bool:
         if not set_option(name, value):
             return False
-        self.options = get_options()
+        self.options = self.status.options = get_options()
+        self._lock_keys.set_colors(self.options)
         if name == "idle_minutes":
             self.start_idle_watch()
+        self.emit_status()
         return True
+
+    def step_brightness(self, step: int) -> bool:
+        """Change the brightness by some percent, and turn the lights on to show it."""
+        allowed = OPTION_CHOICES["brightness"]
+        level = max(allowed[0], min(allowed[-1], self.options["brightness"] + step))
+        return self.set_option("brightness", level) and self.set_option("lights_on", True)
 
     def start_idle_watch(self) -> None:
         if self._idle_watch is not None:
@@ -474,6 +515,15 @@ class Controller:
                 return events
 
             self._virtual_keyboard().send(type_text)
+        elif action.get("type") == "command":
+            launch(action["command"])
+        elif action.get("type") in ("next_profile", "previous_profile"):
+            self.step_profile(1 if action["type"] == "next_profile" else -1, reason="gkey")
+        elif action.get("type") in ("brightness_up", "brightness_down"):
+            up = action["type"] == "brightness_up"
+            self.step_brightness(BRIGHTNESS_STEP if up else -BRIGHTNESS_STEP)
+        elif action.get("type") == "toggle_lights":
+            self.set_option("lights_on", not self.options["lights_on"])
 
     def _virtual_keyboard(self) -> VirtualKeyboard:
         if self._keyboard is None:
@@ -488,6 +538,30 @@ class Controller:
         """Ask again for permission to type, after it was declined."""
         self._virtual_keyboard().retry()
 
+    # ---------- schedule ----------
+    def reload_schedule(self) -> None:
+        self._schedule = Schedule.load()
+
+    def check_schedule(self, now: datetime | None = None) -> bool:
+        """Make the changes that have become due; later, if a profile is being edited."""
+        now = now or datetime.now()
+        if self._previewing or not (due := self._schedule.due(now)):
+            return True
+        self._schedule.done = now
+        try:
+            self._schedule.save()
+        except OSError as e:
+            logger.warning("could not save the schedule: %s", e)
+        for entry in due:
+            if entry.profile and self.set_profile(entry.profile, "fade", reason="schedule"):
+                self._apply_rules()         # an application's own profile stays
+            if entry.brightness == LIGHTS_OFF:
+                self.set_option("lights_on", False)
+            elif entry.brightness != UNCHANGED:
+                self.set_option("brightness", entry.brightness)
+                self.set_option("lights_on", True)
+        return True
+
     # ---------- application rules ----------
     def reload_rules(self) -> None:
         self.rules = AutoSwitchRules.load()
@@ -496,12 +570,10 @@ class Controller:
         if self._window_source is not None:
             self._window_source.stop()
             self._window_source = None
-        if self.rules.enabled and detect_compositor() == "kwin":
-            script = find_kwin_script()
-            if script is not None:
-                source = KWinSource(script)
-                if source.start():
-                    self._window_source = source
+        if self.rules.enabled:
+            source = window_source(self.window_changed)
+            if source is not None and source.start():
+                self._window_source = source
         self.status.auto_switch = self._window_source is not None
         self.emit_status()
 
@@ -516,6 +588,11 @@ class Controller:
             # such as with a G key. Some titles change many times a second.
             return
         self._apply_rules()
+
+    @property
+    def last_window(self) -> tuple[str, str]:
+        """The application class and title of the active window, or the one before the editor."""
+        return self._last_window
 
     def _apply_rules(self) -> None:
         """Use the profile and G keys for the active window.
@@ -574,6 +651,19 @@ class Service(dbus.service.Object):
     def SetProfile(self, name, transition):
         return self._c.set_profile(str(name), str(transition))
 
+    @dbus.service.method(BUS_NAME, in_signature="ss", out_signature="b")
+    def SwitchProfile(self, name, transition):
+        """Like SetProfile, for other programs: an open editor follows."""
+        return self._c.set_profile(str(name), str(transition), reason="command")
+
+    @dbus.service.method(BUS_NAME, in_signature="i", out_signature="b")
+    def StepProfile(self, step):
+        return self._c.step_profile(int(step))
+
+    @dbus.service.method(BUS_NAME, in_signature="i", out_signature="b")
+    def StepBrightness(self, step):
+        return self._c.step_brightness(int(step))
+
     @dbus.service.method(BUS_NAME, in_signature="s", out_signature="b", sender_keyword="sender")
     def PreviewProfile(self, payload, sender=None):
         if sender and self._preview_watch is None:
@@ -612,6 +702,10 @@ class Service(dbus.service.Object):
     def ReloadRules(self):
         self._c.reload_rules()
 
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
+    def ReloadSchedule(self):
+        self._c.reload_schedule()
+
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="s")
     def GetStatus(self):
         return json.dumps(asdict(self._c.status))
@@ -630,7 +724,13 @@ class Service(dbus.service.Object):
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="ss",
                          async_callbacks=("reply", "error"))
     def PickWindow(self, reply, error):
-        """Let the person click a window and return its application class and title."""
+        """Let the person click a window and return its application class and title.
+
+        Without KWin, that is the last window used before the editor.
+        """
+        if detect_compositor() != "kwin":
+            reply(*self._c.last_window)
+            return
         try:
             kwin = self._bus.get_object("org.kde.KWin", "/KWin")
         except dbus.DBusException as e:
@@ -690,6 +790,8 @@ def run(controller: Controller | None = None) -> int:
     controller.boot()
     GLib.timeout_add_seconds(POLL_SECONDS, controller.poll_device)
     GLib.timeout_add_seconds(BATTERY_SECONDS, controller.poll_battery)
+    GLib.timeout_add_seconds(SCHEDULE_SECONDS, controller.check_schedule)
+    GLib.timeout_add(LOCK_KEYS_MS, controller.poll_lock_keys)
     try:
         loop.run()
     finally:

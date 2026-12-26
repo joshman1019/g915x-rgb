@@ -16,7 +16,7 @@ from g915x_rgb.app import load_interface  # noqa: E402
 from g915x_rgb.auto_switch import AutoSwitchRules  # noqa: E402
 from g915x_rgb.keyboard_layout import G915X_KEYS  # noqa: E402
 
-PAGES = ("colors", "effects", "typing", "gkeys", "rules", "device")
+PAGES = ("colors", "effects", "typing", "gkeys", "rules", "schedule", "device")
 
 
 @pytest.fixture
@@ -57,9 +57,10 @@ def test_deleting_says_what_else_changes(interface, editor):
 
     editor.rules.add("konsole", "", "One")
     editor.gkeys.setAction(0xB4, "switch_profile", "One")
+    editor.schedule.add("8:00", "One", -1)
     evaluate(window, "deleteDialog.open()")
     assert evaluate(window, "deleteDialog.effects.join('|')") == (
-        "App rules removed: konsole|G keys cleared: G1")
+        "App rules removed: konsole|G keys cleared: G1|Removed from the schedule: 08:00")
     evaluate(window, "deleteDialog.accept()")
     assert editor.profile["name"] == "Two"
     assert warnings == []
@@ -285,4 +286,57 @@ def test_a_picked_window_shows_its_title(interface, editor):
     evaluate(page, "add.clicked()")
     QTest.qWait(50)
     assert not evaluate(page, "pickedTitle.visible")
+    assert warnings == []
+
+
+def test_a_layer_is_added_edited_and_removed(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("effects"))
+    page = evaluate(window, "scroll.contentChildren[0].item")
+    window.findChild(QObject, "addLayer").clicked.emit()
+    QTest.qWait(50)
+    assert evaluate(page, "slot") == "layer0"
+    assert window.findChild(QObject, "layerArea").property("displayText") == "All keys"
+    window.findChild(QObject, "removeLayer").clicked.emit()
+    QTest.qWait(50)
+    assert evaluate(page, "slot") == "ambient" and editor.profile["layers"] == []
+    assert warnings == []
+
+
+def test_a_new_profile_asks_for_its_name_first(interface, editor):
+    window, warnings = interface
+    evaluate(window, "setupDialog.close()")
+    evaluate(window, "newDialog.open()")
+    QTest.qWait(400)
+    assert len(editor.profiles) == 2                    # nothing is made yet
+    assert evaluate(window, "newDialog.starter") == "Plain"
+    # The suggested name is selected, so typing replaces it.
+    for key in "Game":
+        QTest.keyClick(window, key)
+    QTest.keyClick(window, Qt.Key_Return)
+    QTest.qWait(50)
+    assert editor.profile["name"] == "Game"
+    assert not evaluate(window, "newDialog.opened")
+    assert warnings == []
+
+
+def test_a_time_is_added_and_edited(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("schedule"))
+    QTest.qWait(50)
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+    button = window.findChild(QObject, "addTime")
+    assert not button.property("enabled")               # it would change nothing
+    evaluate(page, "newLevel.currentIndex = 4")
+    evaluate(page, "newTime.text = '21:30'")
+    button.clicked.emit()
+    QTest.qWait(50)
+    assert editor.schedule.items == [{"time": "21:30", "profile": "", "brightness": 25}]
+    row = evaluate(page, "rows.itemAt(0)")
+    evaluate(row, "time.text = '6:15'")
+    evaluate(row, "time.editingFinished()")
+    evaluate(row, "level.currentIndex = 0")
+    evaluate(row, "level.activated(0)")                 # nothing left to change: refused
+    assert editor.schedule.items == [{"time": "06:15", "profile": "", "brightness": 25}]
+    assert (evaluate(row, "time.text"), evaluate(row, "level.currentText")) == ("06:15", "25%")
     assert warnings == []

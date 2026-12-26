@@ -16,8 +16,16 @@ GridLayout {
         { text: qsTr("No action"), value: "" },
         { text: qsTr("Switch profile"), value: "switch_profile" },
         { text: qsTr("Press keys"), value: "keys" },
-        { text: qsTr("Type text"), value: "text" }
+        { text: qsTr("Type text"), value: "text" },
+        { text: qsTr("Run a command"), value: "command" },
+        { text: qsTr("Next profile"), value: "next_profile" },
+        { text: qsTr("Previous profile"), value: "previous_profile" },
+        { text: qsTr("Brighter"), value: "brightness_up" },
+        { text: qsTr("Dimmer"), value: "brightness_down" },
+        { text: qsTr("Lights on or off"), value: "toggle_lights" }
     ]
+    // These save once their value is chosen; the others save at once.
+    readonly property var valued: ["switch_profile", "keys", "text", "command"]
 
     columns: width > Kirigami.Units.gridUnit * 36 ? 2 : 1
     columnSpacing: Kirigami.Units.largeSpacing
@@ -28,7 +36,8 @@ GridLayout {
         case "switch_profile": return item.value ? qsTr("Switch to %1").arg(item.value) : qsTr("Choose a profile");
         case "keys": return qsTr("Press %1").arg(item.value);
         case "text": return qsTr("Type “%1”").arg(item.value);
-        default: return qsTr("No action");
+        case "command": return qsTr("Run %1").arg(item.value);
+        default: return types.find(type => type.value === item.type).text;
         }
     }
 
@@ -37,6 +46,21 @@ GridLayout {
         typeBox.currentIndex = types.findIndex(type => type.value === current.type);
         keysItem.keySequence = current.type === "keys" ? current.value : "";
         textField.text = current.type === "text" ? current.value : "";
+        commandField.text = current.type === "command" ? current.value : "";
+    }
+
+    // Text that belongs to one type of action.
+    component ValueField: QQC2.TextField {
+        property string type
+        Layout.fillWidth: true
+        visible: typeBox.currentValue === type
+        Accessible.name: placeholderText
+        onEditingFinished: {
+            if (text.trim() !== "")
+                root.editor.gkeys.setAction(root.current.address, type, text);
+            else if (root.current.type === type)
+                root.editor.gkeys.setAction(root.current.address, "", "");
+        }
     }
 
     onCurrentChanged: load()
@@ -168,14 +192,15 @@ GridLayout {
                 textRole: "text"
                 valueRole: "value"
                 Accessible.name: qsTr("Action")
-                // Clearing saves at once; the others save once their value is chosen.
                 onActivated: {
-                    if (currentValue === "")
-                        root.editor.gkeys.setAction(root.current.address, "", "");
+                    if (!root.valued.includes(currentValue))
+                        root.editor.gkeys.setAction(root.current.address, currentValue, "");
                     else if (currentValue === "keys")
                         keysItem.startCapturing();
                     else if (currentValue === "text")
                         textField.forceActiveFocus();
+                    else if (currentValue === "command")
+                        commandField.forceActiveFocus();
                 }
             }
             QQC2.ComboBox {
@@ -195,47 +220,14 @@ GridLayout {
                 checkForConflictsAgainst: KQuickControls.ShortcutType.None
                 onKeySequenceModified: root.editor.gkeys.setKeys(root.current.address, keySequence)
             }
-            QQC2.TextField {
-                id: textField
-                Layout.fillWidth: true
-                visible: typeBox.currentValue === "text"
-                placeholderText: qsTr("Text to type")
-                Accessible.name: placeholderText
-                onEditingFinished: {
-                    if (text !== "")
-                        root.editor.gkeys.setAction(root.current.address, "text", text);
-                    else if (root.current.type === "text")
-                        root.editor.gkeys.setAction(root.current.address, "", "");
-                }
-            }
-        }
-
-        Panel {
-            title: qsTr("Open an application or run a command")
+            ValueField { id: textField; type: "text"; placeholderText: qsTr("Text to type") }
+            ValueField { id: commandField; type: "command"; placeholderText: qsTr("Command, such as konsole") }
             QQC2.Label {
                 Layout.fillWidth: true
+                visible: typeBox.currentValue === "command"
                 wrapMode: Text.Wrap
-                text: qsTr("KDE's shortcut settings can do this with any G key.")
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: steps.checked
-                wrapMode: Text.Wrap
-                textFormat: Text.StyledText
-                text: qsTr("<ol>"
-                           + "<li>Click <b>Open KDE shortcuts</b> below.</li>"
-                           + "<li>Click <b>Add New</b> at the top right and choose <b>Command or Script</b>.</li>"
-                           + "<li>Enter the command, such as <i>konsole</i>, and a name, such as <i>Open Konsole</i>. Click <b>Add</b>.</li>"
-                           + "<li>With the new entry selected under <b>Commands</b>, click <b>Add…</b> under <b>Custom shortcuts</b>, then press the G key.</li>"
-                           + "<li>Click <b>Apply</b>.</li>"
-                           + "</ol>"
-                           + "KDE may show the G key under its own name, such as \"Tools\" for G1. That is expected, and the shortcut still works.")
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
-                QQC2.Button { text: qsTr("Open KDE shortcuts"); icon.name: "configure-shortcuts"; onClicked: root.editor.gkeys.openShortcutSettings() }
-                QQC2.Button { id: steps; checkable: true; text: qsTr("Show steps"); icon.name: "help-hint" }
+                color: Kirigami.Theme.disabledTextColor
+                text: qsTr("Starts an application or runs a shell command, with your permissions.")
             }
         }
     }

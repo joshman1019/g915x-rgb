@@ -594,7 +594,8 @@ def test_older_files_keep_their_transition_when_no_rule_matches():
     assert daemon.AutoSwitchRules.from_dict(rules.to_dict()) == rules
 
 
-def test_picking_a_window_returns_its_application_and_title():
+def test_picking_a_window_returns_its_application_and_title(monkeypatch):
+    monkeypatch.setattr(daemon, "detect_compositor", lambda: "kwin")
     class KWin:
         def queryWindowInfo(self, *, reply_handler, **_kw):
             reply_handler({"resourceClass": "org.kde.konsole", "caption": "app : claude"})
@@ -603,3 +604,58 @@ def test_picking_a_window_returns_its_application_and_title():
     replies = []
     daemon.Service.PickWindow(service, lambda *r: replies.append(r), pytest.fail)
     assert replies == [("org.kde.konsole", "app : claude")]
+    monkeypatch.setattr(daemon, "detect_compositor", lambda: "sway")
+    service._c = SimpleNamespace(last_window=("foot", "vim"))
+    daemon.Service.PickWindow(service, lambda *r: replies.append(r), pytest.fail)
+    assert replies[1] == ("foot", "vim")
+
+
+def test_brightness_and_the_light_switch_apply_to_every_profile(ctl):
+    c, kb = ctl
+    statuses = []
+    c.on_status = statuses.append
+    assert c.set_option("brightness", 50)
+    assert all_lit(kb, (127, 0, 0))
+    assert statuses[-1]["options"]["brightness"] == 50
+    c.set_profile("Blue")
+    assert all_lit(kb, (0, 0, 127))
+    c.set_option("lights_on", False)
+    assert all_lit(kb, (0, 0, 0))
+    c.step_brightness(-60)                      # shows the change, and never goes dark
+    assert c.options["lights_on"] and c.options["brightness"] == 5
+    assert all_lit(kb, (0, 0, 12))
+    c.step_brightness(500)
+    assert all_lit(kb, (0, 0, 255))
+    assert not c.set_option("brightness", 0) and not c.set_option("brightness", 101)
+
+
+def test_stepping_goes_round_the_profiles(ctl):
+    c, _kb = ctl
+    names = [p.name for p in c._profiles]
+    seen = []
+    c.on_switched = lambda name, reason: seen.append((name, reason))
+    start = names.index("Red")
+    for step in (1, 1, -1):
+        assert c.step_profile(step)
+        start = (start + step) % len(names)
+        assert seen[-1] == (names[start], "command")
+
+
+def test_gkeys_control_the_lighting_and_run_commands(ctl, monkeypatch):
+    c, _kb = ctl
+    ran = []
+    monkeypatch.setattr(daemon, "launch", ran.append)
+    c._gkey_actions = {0xB4: {"type": "command", "command": "konsole"},
+                       0xB5: {"type": "next_profile"}, 0xB6: {"type": "previous_profile"},
+                       0xB7: {"type": "brightness_down"}, 0xB8: {"type": "toggle_lights"}}
+    for address in range(0xB4, 0xB9):
+        c._key_pressed(address)
+    assert ran == ["konsole"]
+    assert c.status.current_profile == "Red"            # one step on, and one back
+    assert (c.options["brightness"], c.options["lights_on"]) == (90, False)
+
+
+def test_commands_really_run(tmp_path):
+    from g915x_rgb.launch import launch
+    launch(f"echo done > '{tmp_path}/out'")
+    assert wait(lambda: (tmp_path / "out").exists() and (tmp_path / "out").read_text() == "done\n")

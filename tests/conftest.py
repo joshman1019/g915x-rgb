@@ -23,6 +23,8 @@ def home(tmp_path, monkeypatch):
     import g915x_rgb.gkey_actions as gkey_actions
     import g915x_rgb.login as login
     import g915x_rgb.profile as profile
+    import g915x_rgb.schedule as schedule
+    import g915x_rgb.tray as tray
 
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.json")
@@ -30,6 +32,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MARKER_PATH", tmp_path / "login")
     monkeypatch.setattr(profile, "PROFILES_DIR", tmp_path / "profiles")
     monkeypatch.setattr(profile, "ORDER_PATH", tmp_path / "profile_order.json")
+    monkeypatch.setattr(schedule, "SCHEDULE_PATH", tmp_path / "schedule.json")
+    monkeypatch.setattr(tray, "AUTOSTART_PATH", tmp_path / "autostart" / "tray.desktop")
     monkeypatch.setattr(auto, "RULES_PATH", tmp_path / "auto_switch.json")
     return tmp_path
 

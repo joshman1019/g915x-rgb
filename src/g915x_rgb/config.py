@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
+from collections.abc import Container
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +18,17 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "lock_profile": "",         # shown while locked when lock_action is "profile"
     "idle_minutes": 0,          # 0 = never dim
     "battery_gkeys": False,
+    "lights_on": True,
+    "brightness": 100,          # percent, on top of what the profile says
+    "caps_lock_color": "",      # shown while it is on; "" = the profile's color
+    "num_lock_color": "",
+    "layout": "ansi",           # used from the next start
 }
-OPTION_CHOICES: dict[str, tuple] = {"lock_action": ("off", "keep", "profile")}
+OPTION_CHOICES: dict[str, Container] = {
+    "lock_action": ("off", "keep", "profile"),
+    "brightness": range(5, 101),
+    "layout": ("ansi", "iso"),
+}
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -62,6 +73,17 @@ def set_setup_done() -> None:
     _update(setup_done=True)
 
 
+def get_recent_colors() -> list[str]:
+    """The colors used last, newest first, as six hex digits."""
+    colors = load_config().get("recent_colors")
+    return [c for c in colors if isinstance(c, str) and _is_color(c)] if isinstance(
+        colors, list) else []
+
+
+def set_recent_colors(colors: list[str]) -> None:
+    _update(recent_colors=colors)
+
+
 def get_portal_token() -> str:
     """The portal's restore token for typing macros, or "" if there is none."""
     token = load_config().get("portal_token")
@@ -72,7 +94,13 @@ def set_portal_token(token: str) -> None:
     _update(portal_token=token)
 
 
+def _is_color(text: str) -> bool:
+    return re.fullmatch("[0-9a-fA-F]{6}", text) is not None
+
+
 def _valid_option(name: str, value: Any) -> bool:
+    if name.endswith("_color") and value and not _is_color(str(value)):
+        return False
     return (type(value) is type(DEFAULT_OPTIONS[name])
             and value in OPTION_CHOICES.get(name, (value,)))
 

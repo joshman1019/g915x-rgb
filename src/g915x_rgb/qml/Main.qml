@@ -2,23 +2,28 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import G915X
 
 Kirigami.ApplicationWindow {
     id: window
 
     required property var editor
     // The first three belong to the profile; the rest apply whichever profile is on.
-    readonly property var pages: ["colors", "effects", "typing", "gkeys", "rules", "device"]
+    readonly property var pages: ["colors", "effects", "typing", "gkeys", "rules", "schedule", "device"]
     property int page: 0
     readonly property bool editingProfile: page < 3
     readonly property var settings: [
         { page: 3, text: qsTr("G keys"), icon: "input-gaming" },
         { page: 4, text: qsTr("App rules"), icon: "preferences-system-windows" },
-        { page: 5, text: qsTr("Device"), icon: "configure" }
+        { page: 5, text: qsTr("Schedule"), icon: "clock" },
+        { page: 6, text: qsTr("Device"), icon: "configure" }
     ]
     property bool closing: false
+    // Closing ends the app, even with a tray icon.
+    property bool quitting: false
 
     title: editor.profile.name
     width: Kirigami.Units.gridUnit * 64
@@ -31,7 +36,13 @@ Kirigami.ApplicationWindow {
         if (editor.anyDirty && !closing) {
             event.accepted = false;
             closeDialog.open();
+            return;
         }
+        // With a tray icon the window is only hidden, and may be shown again.
+        closing = false;
+        editor.windowClosed();
+        if (quitting)
+            Qt.quit();
     }
 
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
@@ -62,17 +73,21 @@ Kirigami.ApplicationWindow {
                     RowLayout {
                         Layout.margins: Kirigami.Units.smallSpacing
                         Kirigami.Heading { Layout.fillWidth: true; Layout.leftMargin: Kirigami.Units.smallSpacing; level: 4; text: qsTr("Profiles") }
-                        IconButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: window.editor.addProfile() }
+                        IconButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: newDialog.open() }
                         IconButton {
                             icon.name: "overflow-menu"
-                            text: qsTr("More for this profile")
+                            text: qsTr("More for profiles")
                             down: pressed || profileMenu.visible
                             onClicked: profileMenu.popup(this, 0, height)
                             QQC2.Menu {
                                 id: profileMenu
-                                QQC2.MenuItem { icon.name: "edit-copy"; text: qsTr("Duplicate"); onTriggered: window.editor.duplicateProfile() }
+                                QQC2.MenuItem { icon.name: "edit-copy"; text: qsTr("Duplicate…"); onTriggered: duplicateDialog.open() }
                                 QQC2.MenuItem { icon.name: "edit-rename"; text: qsTr("Rename…"); onTriggered: renameDialog.open() }
                                 QQC2.MenuItem { icon.name: "edit-delete"; text: qsTr("Delete…"); enabled: window.editor.profiles.length > 1; onTriggered: deleteDialog.open() }
+                                QQC2.MenuSeparator {}
+                                QQC2.MenuItem { icon.name: "document-import"; text: qsTr("Import…"); onTriggered: importDialog.open() }
+                                QQC2.MenuItem { icon.name: "document-export"; text: qsTr("Export…"); onTriggered: exportDialog.choose(false) }
+                                QQC2.MenuItem { icon.name: "document-export"; text: qsTr("Export all…"); onTriggered: exportDialog.choose(true) }
                             }
                         }
                     }
@@ -81,6 +96,7 @@ Kirigami.ApplicationWindow {
                         Layout.fillHeight: true
                         ListView {
                             id: profileList
+                            clip: true
                             // The row being dragged, and where it would be dropped.
                             property int from: -1
                             property int to: -1
@@ -144,17 +160,11 @@ Kirigami.ApplicationWindow {
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                     }
-                                    Row {
+                                    Thumbnail {
                                         Layout.fillWidth: true
-                                        Repeater {
-                                            model: row.modelData.strip
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                width: (row.width - row.leftPadding - row.rightPadding) / row.modelData.strip.length
-                                                height: 4
-                                                color: modelData
-                                            }
-                                        }
+                                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2
+                                        look: row.modelData.look
+                                        playing: row.hovered
                                     }
                                 }
                             }
@@ -224,7 +234,7 @@ Kirigami.ApplicationWindow {
 
                     Loader {
                         width: scroll.availableWidth
-                        sourceComponent: [colorsPage, effectsPage, typingPage, gkeysPage, rulesPage, devicePage][window.page]
+                        sourceComponent: [colorsPage, effectsPage, typingPage, gkeysPage, rulesPage, schedulePage, devicePage][window.page]
                     }
                 }
             }
@@ -236,8 +246,41 @@ Kirigami.ApplicationWindow {
     Component { id: typingPage; TypingPage { editor: window.editor } }
     Component { id: gkeysPage; GKeysPage { editor: window.editor } }
     Component { id: rulesPage; RulesPage { editor: window.editor } }
+    Component { id: schedulePage; SchedulePage { editor: window.editor } }
     Component { id: devicePage; DevicePage { editor: window.editor } }
 
+    NewProfileDialog {
+        id: newDialog
+        editor: window.editor
+    }
+    NameDialog {
+        id: duplicateDialog
+        title: qsTr("Duplicate profile")
+        description: qsTr("Name of the copy")
+        initial: qsTr("%1 copy").arg(window.editor.profile.name)
+        onNamed: name => window.editor.duplicateProfile(name)
+    }
+    FileDialog {
+        id: importDialog
+        title: qsTr("Import profiles")
+        nameFilters: [qsTr("Profiles (*.json)"), qsTr("All files (*)")]
+        onAccepted: window.editor.importProfiles(selectedFile)
+    }
+    FileDialog {
+        id: exportDialog
+        property bool every
+        function choose(all: bool): void {
+            every = all;
+            const name = all ? qsTr("G915 X profiles") : window.editor.profile.name.replace(/[\/\\]/g, "_");
+            selectedFile = currentFolder + "/" + encodeURIComponent(name + ".json");
+            open();
+        }
+        title: every ? qsTr("Export all profiles") : qsTr("Export profile")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [qsTr("Profiles (*.json)")]
+        onAccepted: window.editor.exportProfiles(selectedFile, every)
+    }
     NameDialog {
         id: renameDialog
         title: qsTr("Rename profile")
@@ -253,6 +296,7 @@ Kirigami.ApplicationWindow {
             uses.rules?.length ? qsTr("App rules removed: %1").arg(uses.rules.join(", ")) : "",
             uses.gkeyRules?.length ? qsTr("App rules that will only choose G keys: %1").arg(uses.gkeyRules.join(", ")) : "",
             uses.gkeys?.length ? qsTr("G keys cleared: %1").arg(uses.gkeys.join(", ")) : "",
+            uses.times?.length ? qsTr("Removed from the schedule: %1").arg(uses.times.join(", ")) : "",
             uses.fallback ? qsTr("Applications without a rule will keep the last chosen profile.") : "",
             uses.lock ? qsTr("The lighting will turn off when the screen locks.") : ""
         ].filter(text => text !== "")
@@ -275,7 +319,8 @@ Kirigami.ApplicationWindow {
         subtitle: qsTr("Save your changes before closing?")
         standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
         onAccepted: if (window.editor.saveAll()) { window.closing = true; window.close(); }
-        onDiscarded: { window.closing = true; window.close(); }
+        onRejected: window.quitting = false
+        onDiscarded: { window.editor.discardAll(); window.closing = true; closeDialog.close(); window.close(); }
     }
 
     SetupDialog {

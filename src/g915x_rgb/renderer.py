@@ -4,7 +4,8 @@ Layers (bottom to top):
 
 1. **base**       — the static profile colors set by ``set_base``.
 2. **ambient**    — a playing :class:`~g915x_rgb.animation.AnimationSource`.
-                    When present it shadows ``base``.
+                    When present it shadows ``base``. **layers** are more
+                    effects drawn over either, except during a one-shot.
 3. **transition** — interpolates between a snapshot of what was visible
                     when the transition began and the current target
                     layer; supersedes both ``base`` and ``ambient`` for
@@ -26,6 +27,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .animation import AnimationConfig, AnimationSource, Frame, RGB, _lerp
+from .layers import Layer, update_layers
+from .profile import LayerProfile
 from .transitions import TRANSITIONS, TransitionConfig
 
 logger = logging.getLogger("g915x.renderer")
@@ -57,6 +60,7 @@ class _State:
     ambient: AnimationSource | None = None
     ambient_ends: float | None = None
     ambient_done: Callable[[], None] | None = None
+    layers: list[Layer] = field(default_factory=list)
     transition: _Transition | None = None
     reactive: ReactiveSource | None = None
 
@@ -125,6 +129,11 @@ class Renderer:
             if self._state.ambient is not None:
                 for k, v in kwargs.items():
                     setattr(self._state.ambient.cfg, k, v)
+
+    def set_layers(self, layers: list[LayerProfile]) -> None:
+        """Draw these effects over the others; those already playing go on."""
+        with self._lock:
+            self._state.layers = update_layers(self._state.layers, layers)
 
     def ambient_name(self) -> str:
         """Name of the looping animation, or "" (also during a one-shot)."""
@@ -198,13 +207,18 @@ class Renderer:
                 self._state.ambient = self._state.ambient_ends = None
                 self._state.ambient_done = None
             source = self._state.ambient
+            layers = self._state.layers if self._state.ambient_ends is None else []
             tx = self._state.transition
             reactive = self._state.reactive
 
         if done is not None:
             done()
-        self._moving = source is not None or tx is not None
+        self._moving = source is not None or tx is not None or bool(layers)
         target = source.frame(now) if source is not None else base
+        # A live effect may leave keys out: they are dark, not what was there before.
+        target = {**dict.fromkeys(base, (0, 0, 0)), **target}
+        for layer in layers:
+            layer.draw(target, now)
 
         if tx is not None:
             t = (now - tx.started_at) / tx.duration

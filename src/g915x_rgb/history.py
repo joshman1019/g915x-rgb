@@ -34,6 +34,13 @@ class History:
         data = self._saved.get(id(p))
         return Profile.from_dict(data) if data else None
 
+    def revert(self, p: Profile) -> None:
+        """Take back every change since the profile was saved, as one step."""
+        saved = self._saved.get(id(p))
+        if saved is not None and saved != p.to_dict():
+            self.begin(p, "revert")
+            self._replace(p, saved)
+
     def begin(self, p: Profile, what: str) -> None:
         """Record an undo step; rapid edits of one control share a step."""
         key, now = f"{id(p)}:{what}", time.monotonic()
@@ -64,11 +71,15 @@ class History:
         if not stack:
             return False
         target.setdefault(id(p), []).append(p.to_dict())
-        old = Profile.from_dict(stack.pop())
-        p.name, p.group_colors, p.key_colors = old.name, old.group_colors, old.key_colors
-        p.startup, p.ambient, p.reactive = old.startup, old.ambient, old.reactive
-        self._last_edit = ("", 0.0)
+        self._replace(p, stack.pop())
         return True
+
+    def _replace(self, p: Profile, data: dict) -> None:
+        old = Profile.from_dict(data)
+        p.name, p.group_colors, p.key_colors = old.name, old.group_colors, old.key_colors
+        p.startup, p.ambient, p.layers = old.startup, old.ambient, old.layers
+        p.reactive = old.reactive
+        self._last_edit = ("", 0.0)
 
     def forget(self, p: Profile) -> None:
         for store in (self._undo, self._redo, self._saved):

@@ -9,8 +9,9 @@ from PySide6.QtCore import (
     Property, QAbstractListModel, QModelIndex, QObject, Qt, QTimer, Signal, Slot,
 )
 
-from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig, _lerp, _scale_frame
+from .animation import ANIMATIONS, STARTUP_SECONDS, _lerp
 from .keyboard_layout import G915X_KEYS, LAYOUT_HEIGHT, LAYOUT_WIDTH, ROW_TOP
+from .layers import EffectPlayer
 from .profile import Profile, _rgb_to_hex
 from .reactive import ReactiveOverlay
 
@@ -64,10 +65,9 @@ class ScreenKeyboard(QObject):
         self.model = KeyModel(self)
         self.page = "colors"
         self._playing = True
-        self._stream = None
-        self._stream_key = None
+        self._shown = True              # False while the window is closed
+        self._player = EffectPlayer()
         self._startup_ends = 0.0        # when a preview of the effect at login ends
-        self._cfg = AnimationConfig()
         self._overlay = ReactiveOverlay("", BLACK)
         self._frames = QTimer(self, interval=1000 // 15)
         self._frames.timeout.connect(self.render)
@@ -90,7 +90,7 @@ class ScreenKeyboard(QObject):
     def play_startup(self) -> None:
         """Play the profile's effect at login once."""
         self._startup_ends = time.monotonic() + STARTUP_SECONDS
-        self._stream_key = None
+        self._player.restart()
         self.render()
 
     def refresh(self) -> None:
@@ -101,18 +101,15 @@ class ScreenKeyboard(QObject):
     def render(self) -> None:
         p = self._profile()
         previewing = time.monotonic() < self._startup_ends
-        effect = p.startup if previewing else p.ambient
-        animate = self.page == "effects" and effect.name in ANIMATIONS
+        # The keyboard plays the effect at login alone.
+        effect, layers = (p.startup, []) if previewing else (p.ambient, p.layers)
+        animate = self.page == "effects" and any(
+            e.name in ANIMATIONS for e in (effect, *(layer.effect for layer in layers)))
         frame = p.get_all_key_colors()
         if animate:
-            self._cfg.primary, self._cfg.secondary = effect.primary, effect.secondary
-            self._cfg.speed, self._cfg.intensity = effect.speed, effect.intensity
-            if self._stream_key != effect.name:
-                self._stream = ANIMATIONS[effect.name][1](self._cfg)
-                self._stream_key = effect.name
-            frame = _scale_frame(next(self._stream)[0], effect.intensity)
+            frame = self._player.frame(frame, effect, layers, time.monotonic())
         else:
-            self._stream = self._stream_key = None
+            self._player.restart()
         typing = self.page == "typing" and bool(p.reactive.effect)
         if typing:
             o = self._overlay
@@ -122,12 +119,14 @@ class ScreenKeyboard(QObject):
         if frame != self.model.colors:
             self.model.colors = frame
             self.model.refresh(KeyModel.LIT)
-        run = (animate and (self._playing or previewing)) or typing
+        run = self._shown and ((animate and (self._playing or previewing)) or typing)
         if run != self._frames.isActive():
             self._frames.start() if run else self._frames.stop()
 
-    def stop(self) -> None:
-        self._frames.stop()
+    def set_shown(self, shown: bool) -> None:
+        """Whether anyone can see it; nothing moves otherwise."""
+        self._shown = shown
+        self.render()
 
     keys = Property(QObject, lambda self: self.model, constant=True)
     layoutWidth = Property(float, lambda self: LAYOUT_WIDTH, constant=True)

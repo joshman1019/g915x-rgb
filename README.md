@@ -2,18 +2,25 @@
 
 A Linux application for controlling per-key RGB lighting on the **Logitech G915 X** mechanical keyboard, connected by USB cable.
 
-Only the wired model (USB ID `046d:c359`) is supported. The wireless G915 X LIGHTSPEED is a different device and has not been tried.
+Only the wired model (USB ID `046d:c359`) is supported. The wireless G915 X LIGHTSPEED is a different device and has not been tried. If you have one, please open an issue with the output of `g915x-rgbctl devices`.
+
+The US (ANSI) layout is tested. The European (ISO) layout can be chosen on the **Device** page, but has not been tried on such a keyboard.
 
 No existing Linux tool (OpenRGB, g810-led, libratbag) supports the G915 X. This project communicates directly with the keyboard via HID++ 4.2 protocol over hidraw, providing full per-key color control.
 
 ## Features
 
-- Per-key and group colors, with blends across a selection, undo and redo
+- Per-key and group colors, with blends, recent colors, undo and redo
 - 18 background effects, any of which can also play once at login
+- Up to four more effects in layers, on all keys or some of them
+- CPU load, memory use and CPU temperature shown as bars
 - Optional typing effects: Glow, Ripple, Starburst and Heat
-- Profiles you can duplicate, reorder and bring back after deleting
-- Profiles that switch with the active application or window title, with a fallback profile (KDE Plasma)
-- G keys that switch profiles, press shortcuts or type text, with different sets of actions per application (KDE Plasma)
+- Profiles you can start from ready-made looks, duplicate, reorder, export, import and bring back after deleting
+- Profiles that switch with the active application or window title, with a fallback profile (KDE Plasma, Hyprland and Sway)
+- Profiles and brightness that change at set times of the day
+- G keys that switch profiles, change the brightness, run commands, press shortcuts or type text, with different sets of actions per application (pressing and typing need KDE Plasma)
+- A brightness for every profile, and colors for Caps Lock and Num Lock while they are on
+- A tray icon and a command line tool
 - Turns off or shows a chosen profile when the screen locks; can dim when idle
 - A Kirigami interface that follows your Plasma theme
 
@@ -31,8 +38,20 @@ keyboard and offers the optional permission below. To open it again, choose
 **Set up…** on the **Device** page.
 
 Without the setup window, start the service with
-`systemctl --user enable --now g915x-rgb.service`. To apply a saved profile
-from a terminal, use `g915x-rgb-apply "Profile name"`.
+`systemctl --user enable --now g915x-rgb.service`.
+
+## Command line
+
+```bash
+g915x-rgbctl list                       # the profiles
+g915x-rgbctl apply Ocean                # switch to one
+g915x-rgbctl next                       # or previous
+g915x-rgbctl brightness 40              # or +10, -10
+g915x-rgbctl toggle                     # the lights; or on, off
+g915x-rgbctl status --json              # for scripts
+```
+
+`g915x-rgbctl --help` lists everything.
 
 ## Permissions
 
@@ -56,11 +75,14 @@ say that key presses can't be read.
 ## G keys
 
 On the **G keys** page, each of G1–G9 can switch the lighting profile, press
-keys, or type text.
+keys, type text, run a command, change the brightness, or turn the lights on
+and off.
 
 - **Press keys:** choose it, then press the combination to record, such as
   `Ctrl+Shift+T`, or a sequence such as `Ctrl+K, Ctrl+C`.
 - **Type text:** enter the text to type.
+- **Run a command:** enter it as in a terminal, such as `konsole`. It keeps
+  running if the lighting service stops.
 
 Pressing keys and typing go through KDE Plasma's remote desktop portal. Plasma
 asks once for permission to control the keyboard, when you first assign such
@@ -79,10 +101,16 @@ unchanged. The **Default** set is used everywhere else.
 A turned-off G key only has no action from this app. Applications and KDE
 still receive the key.
 
-To have a G key open an application or run a command, add a custom shortcut in
-KDE's shortcut settings; the page explains how and links to them. KDE shows the
-G keys under its own names, such as "Tools" for G1. G8 and G9 arrive as
-Microphone Mute and Touchpad Toggle, so KDE may already act on them.
+G keys can also be used in KDE's shortcut settings, which need no permission to
+read key presses. KDE shows them under its own names, such as "Tools" for G1.
+G8 and G9 arrive as Microphone Mute and Touchpad Toggle, so KDE may already act
+on them.
+
+## Desktops
+
+App rules follow the active window on KDE Plasma, Hyprland and Sway. Hyprland
+and Sway have only been tested with simulated windows, so reports are welcome.
+There, **Pick a window** takes the window you used before the app.
 
 ## Settings
 
@@ -94,7 +122,8 @@ Settings live in `~/.config/g915x-rgb/`:
 | `profile_order.json` | The order of the profiles                                             |
 | `auto_switch.json`   | Application rules and the fallback profile                            |
 | `gkeys.json`         | G-key actions, by set                                                 |
-| `config.json`        | Device options, the last chosen profile, Plasma's G-key permission and whether setup is done |
+| `schedule.json`      | Changes at set times, and which were made                             |
+| `config.json`        | Device options, recent colors, the last chosen profile, Plasma's G-key permission and whether setup is done |
 
 ## Logs
 
