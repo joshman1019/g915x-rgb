@@ -71,6 +71,17 @@ def set_setup_done() -> None:
     _update(setup_done=True)
 
 
+def get_recent_colors() -> list[str]:
+    """The colors used last, newest first, as six hex digits."""
+    colors = load_config().get("recent_colors")
+    return [c for c in colors if isinstance(c, str) and _is_color(c)] if isinstance(
+        colors, list) else []
+
+
+def set_recent_colors(colors: list[str]) -> None:
+    _update(recent_colors=colors)
+
+
 def get_portal_token() -> str:
     """The portal's restore token for typing macros, or "" if there is none."""
     token = load_config().get("portal_token")
@@ -81,8 +92,12 @@ def set_portal_token(token: str) -> None:
     _update(portal_token=token)
 
 
+def _is_color(text: str) -> bool:
+    return re.fullmatch("[0-9a-fA-F]{6}", text) is not None
+
+
 def _valid_option(name: str, value: Any) -> bool:
-    if name.endswith("_color") and value and not re.fullmatch("[0-9a-fA-F]{6}", str(value)):
+    if name.endswith("_color") and value and not _is_color(str(value)):
         return False
     return (type(value) is type(DEFAULT_OPTIONS[name])
             and value in OPTION_CHOICES.get(name, (value,)))

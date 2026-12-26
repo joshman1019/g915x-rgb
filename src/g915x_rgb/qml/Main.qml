@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import G915X
@@ -71,17 +72,21 @@ Kirigami.ApplicationWindow {
                     RowLayout {
                         Layout.margins: Kirigami.Units.smallSpacing
                         Kirigami.Heading { Layout.fillWidth: true; Layout.leftMargin: Kirigami.Units.smallSpacing; level: 4; text: qsTr("Profiles") }
-                        IconButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: window.editor.addProfile() }
+                        IconButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: newDialog.open() }
                         IconButton {
                             icon.name: "overflow-menu"
-                            text: qsTr("More for this profile")
+                            text: qsTr("More for profiles")
                             down: pressed || profileMenu.visible
                             onClicked: profileMenu.popup(this, 0, height)
                             QQC2.Menu {
                                 id: profileMenu
-                                QQC2.MenuItem { icon.name: "edit-copy"; text: qsTr("Duplicate"); onTriggered: window.editor.duplicateProfile() }
+                                QQC2.MenuItem { icon.name: "edit-copy"; text: qsTr("Duplicate…"); onTriggered: duplicateDialog.open() }
                                 QQC2.MenuItem { icon.name: "edit-rename"; text: qsTr("Rename…"); onTriggered: renameDialog.open() }
                                 QQC2.MenuItem { icon.name: "edit-delete"; text: qsTr("Delete…"); enabled: window.editor.profiles.length > 1; onTriggered: deleteDialog.open() }
+                                QQC2.MenuSeparator {}
+                                QQC2.MenuItem { icon.name: "document-import"; text: qsTr("Import…"); onTriggered: importDialog.open() }
+                                QQC2.MenuItem { icon.name: "document-export"; text: qsTr("Export…"); onTriggered: exportDialog.choose(false) }
+                                QQC2.MenuItem { icon.name: "document-export"; text: qsTr("Export all…"); onTriggered: exportDialog.choose(true) }
                             }
                         }
                     }
@@ -242,6 +247,38 @@ Kirigami.ApplicationWindow {
     Component { id: rulesPage; RulesPage { editor: window.editor } }
     Component { id: devicePage; DevicePage { editor: window.editor } }
 
+    NewProfileDialog {
+        id: newDialog
+        editor: window.editor
+    }
+    NameDialog {
+        id: duplicateDialog
+        title: qsTr("Duplicate profile")
+        description: qsTr("Name of the copy")
+        initial: qsTr("%1 copy").arg(window.editor.profile.name)
+        onNamed: name => window.editor.duplicateProfile(name)
+    }
+    FileDialog {
+        id: importDialog
+        title: qsTr("Import profiles")
+        nameFilters: [qsTr("Profiles (*.json)"), qsTr("All files (*)")]
+        onAccepted: window.editor.importProfiles(selectedFile)
+    }
+    FileDialog {
+        id: exportDialog
+        property bool every
+        function choose(all: bool): void {
+            every = all;
+            const name = all ? qsTr("G915 X profiles") : window.editor.profile.name.replace(/[\/\\]/g, "_");
+            selectedFile = currentFolder + "/" + encodeURIComponent(name + ".json");
+            open();
+        }
+        title: every ? qsTr("Export all profiles") : qsTr("Export profile")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [qsTr("Profiles (*.json)")]
+        onAccepted: window.editor.exportProfiles(selectedFile, every)
+    }
     NameDialog {
         id: renameDialog
         title: qsTr("Rename profile")

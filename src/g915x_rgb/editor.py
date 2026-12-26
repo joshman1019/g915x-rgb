@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
+from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 
-from .animation import LIVE_EFFECTS, _lerp, get_animation_choices
-from .config import get_last_profile, get_options, is_setup_done
+from .animation import LIVE_EFFECTS, RGB, _lerp, get_animation_choices
+from .config import (
+    get_last_profile, get_options, get_recent_colors, is_setup_done, set_recent_colors,
+)
 from .daemon_proxy import DaemonProxy
 from .gkeys_editor import GKeysEditor
 from .history import History
@@ -16,11 +20,13 @@ from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROU
 from .login_service import LoginService
 from .profile import (
     AnimationProfile, LayerProfile, Profile, create_default_profile, duplicate_profile, free_name,
-    load_all_profiles_with_errors, save_order, _parse_hex,
+    load_all_profiles_with_errors, save_order, _parse_hex, _rgb_to_hex,
 )
+from .profile_files import read_profiles, write_profiles
 from .rules_editor import RulesEditor
 from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
 from .setup import Setup
+from .starters import starters
 from .transitions import get_transition_choices
 from .tray import TraySetting
 
@@ -33,6 +39,7 @@ TYPING = [("", "Off"), ("glow", "Glow"), ("ripple", "Ripple"),
           ("starburst", "Starburst"), ("heat", "Heat")]
 
 MAX_LAYERS = 4      # each one lowers the keyboard's frame rate
+MAX_RECENT = 8      # colors to choose again
 
 
 class Editor(QObject):
@@ -41,6 +48,7 @@ class Editor(QObject):
     selectionChanged = Signal()
     statusChanged = Signal()
     optionsChanged = Signal()
+    recentColorsChanged = Signal()
     message = Signal(str)
     profileDeleted = Signal(str)
 
@@ -53,6 +61,7 @@ class Editor(QObject):
         self._deleted: tuple[Profile, int, list[Callable[[], None]]] | None = None
         self._cursor = G915X_KEYS[0]            # where the arrow keys move from
         self._options = get_options()
+        self._recent = get_recent_colors()[:MAX_RECENT]
         self._status: dict = {}
         self._screen = ScreenKeyboard(lambda: self._p, self)
         self._keys = self._screen.model
@@ -208,18 +217,63 @@ class Editor(QObject):
         self._profiles.insert(index, p)
         self._index = index
 
+    @Slot(str, result=str)
+    def freeName(self, name: str) -> str:
+        """The name, with a number if another profile has it."""
+        return self._free_name(name)
+
     @Slot()
-    def addProfile(self) -> None:
-        p = create_default_profile()
-        p.name = self._free_name("New profile")
+    @Slot(str, str)
+    def addProfile(self, name: str = "", starter: str = "Plain") -> None:
+        """Add a profile that starts with a ready-made look."""
+        p = starters()[starter]
+        p.name = self._free_name(name.strip() or "New profile")
         self._insert(len(self._profiles), p)
         self._edited()
 
     @Slot()
-    def duplicateProfile(self) -> None:
-        self._insert(self._index + 1,
-                     duplicate_profile(self._p, self._free_name(f"{self._p.name} copy")))
+    @Slot(str)
+    def duplicateProfile(self, name: str = "") -> None:
+        name = name.strip() or f"{self._p.name} copy"
+        self._insert(self._index + 1, duplicate_profile(self._p, self._free_name(name)))
         self._edited()
+
+    @Slot(QUrl)
+    def importProfiles(self, url: QUrl) -> None:
+        """Add and save the profiles in a file, and show the first of them."""
+        try:
+            found = read_profiles(Path(url.toLocalFile()))
+        except (OSError, ValueError) as e:
+            self.message.emit(f"Could not import: {getattr(e, 'strerror', None) or e}")
+            return
+        first = len(self._profiles)
+        for p in found:
+            p.name = self._free_name(p.name)
+            del p.layers[MAX_LAYERS:]
+            try:
+                p.save()
+            except OSError as e:
+                self.message.emit(f"Could not save: {e.strerror or e}")
+                break
+            self._history.mark_saved(p)
+            self._profiles.append(p)
+        if len(self._profiles) > first:
+            self._store_order()
+            self._index = first
+            self._show_selected("fade")
+
+    @Slot(QUrl, bool)
+    def exportProfiles(self, url: QUrl, every: bool) -> None:
+        """Write the selected profile, or every one, as shown here."""
+        path = Path(url.toLocalFile())
+        if not path.suffix:
+            path = path.with_suffix(".json")
+        try:
+            write_profiles(path, self._profiles if every else [self._p])
+        except OSError as e:
+            self.message.emit(f"Could not export: {e.strerror or e}")
+        else:
+            self.message.emit(f"Exported to {path.name}")
 
     @Slot(int, int)
     def moveProfile(self, index: int, to: int) -> None:
@@ -374,31 +428,68 @@ class Editor(QObject):
         if not self._keys.selection:
             return
         rgb = _parse_hex(color)
-        self._begin("fill")
-        left = set(self._keys.selection)
+        self._remember_colors(rgb)
+        self._paint("fill", dict.fromkeys(self._keys.selection, rgb))
+
+    def _paint(self, what: str, colors: dict[int, RGB]) -> None:
+        """Color keys, setting a group itself where all of it gets one color."""
+        self._begin(what)
+        left = dict(colors)
         for group, keys in KEY_GROUPS.items():
             members = {k.address for k in keys}
-            if members <= left:                 # whole group: set the group itself
-                self._p.group_colors[group] = rgb
+            if members <= left.keys() and len({left[a] for a in members}) == 1:
                 for a in members:
+                    self._p.group_colors[group] = left.pop(a)
                     self._p.key_colors.pop(a, None)
-                left -= members
-        for a in left:
-            self._p.key_colors[a] = rgb
+        self._p.key_colors.update(left)
         self._edited()
 
-    @Slot(str, str)
-    def blend(self, first: str, second: str) -> None:
+    def _remember_colors(self, *used: RGB) -> None:
+        colors = list(dict.fromkeys((*map(_rgb_to_hex, used), *self._recent)))[:MAX_RECENT]
+        if colors != self._recent:
+            self._recent = colors
+            try:
+                set_recent_colors(colors)
+            except OSError:
+                pass                    # only a convenience, and still there until closing
+            self.recentColorsChanged.emit()
+
+    @Slot(str, str, str)
+    def blend(self, first: str, second: str, direction: str) -> None:
+        """Blend two colors over the selection: "across", "down" or "outward"."""
         chosen = [KEY_BY_ADDRESS[a] for a in self._keys.selection]
         if not chosen:
             return
-        self._begin("blend")
         c1, c2 = _parse_hex(first), _parse_hex(second)
+        self._remember_colors(c1, c2)
         xs = [k.x + k.w / 2 for k in chosen]
-        low, span = min(xs), max(max(xs) - min(xs), 0.001)
-        for k, x in zip(chosen, xs):
-            self._p.key_colors[k.address] = _lerp(c1, c2, (x - low) / span)
-        self._edited()
+        ys = [k.y + k.h / 2 for k in chosen]
+        if direction == "outward":
+            cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            places = [math.hypot(x - cx, y - cy) for x, y in zip(xs, ys)]
+        else:
+            places = ys if direction == "down" else xs
+        low, span = min(places), max(max(places) - min(places), 0.001)
+        self._paint("blend", {k.address: _lerp(c1, c2, (place - low) / span)
+                              for k, place in zip(chosen, places)})
+
+    @Slot(float)
+    def scaleBrightness(self, factor: float) -> None:
+        """Make the selected keys brighter or darker, each in its own color."""
+        def scale(color: RGB) -> RGB:
+            # Less where a part would pass its limit, so that the hue stays.
+            f = min(factor, 255 / max(*color, 1))
+            return tuple(round(v * f) for v in color)
+        if self._keys.selection:
+            self._paint("brightness", {a: scale(self._p.get_effective_color(a))
+                                       for a in self._keys.selection})
+
+    @Slot()
+    def selectSameColor(self) -> None:
+        """Select every key that has a color of the selected ones."""
+        colors = self._p.get_all_key_colors()
+        wanted = {colors[a] for a in self._keys.selection}
+        self._select({a for a, color in colors.items() if color in wanted})
 
     @Slot()
     def resetToGroup(self) -> None:
@@ -561,6 +652,11 @@ class Editor(QObject):
         {"id": n, "label": d.split(" — ")[0] if n in LIVE_EFFECTS else n.capitalize(),
          "detail": d.split("—")[-1].strip(), "live": n in LIVE_EFFECTS}
         for n, d in get_animation_choices()], constant=True)
+    starters = Property("QVariantList", lambda self: [
+        {"name": name, "look": json.dumps(p.to_dict())} for name, p in starters().items()],
+        constant=True)
+    recentColors = Property("QStringList", lambda self: [f"#{c}" for c in self._recent],
+                            notify=recentColorsChanged)
     maxLayers = Property(int, lambda self: MAX_LAYERS, constant=True)
     typingEffects = Property("QVariantList", lambda self: [
         {"id": i, "label": label} for i, label in TYPING], constant=True)

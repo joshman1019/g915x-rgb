@@ -300,3 +300,20 @@ def test_a_layer_is_added_edited_and_removed(interface, editor):
     QTest.qWait(50)
     assert evaluate(page, "slot") == "ambient" and editor.profile["layers"] == []
     assert warnings == []
+
+
+def test_a_new_profile_asks_for_its_name_first(interface, editor):
+    window, warnings = interface
+    evaluate(window, "setupDialog.close()")
+    evaluate(window, "newDialog.open()")
+    QTest.qWait(400)
+    assert len(editor.profiles) == 2                    # nothing is made yet
+    assert evaluate(window, "newDialog.starter") == "Plain"
+    # The suggested name is selected, so typing replaces it.
+    for key in "Game":
+        QTest.keyClick(window, key)
+    QTest.keyClick(window, Qt.Key_Return)
+    QTest.qWait(50)
+    assert editor.profile["name"] == "Game"
+    assert not evaluate(window, "newDialog.opened")
+    assert warnings == []
