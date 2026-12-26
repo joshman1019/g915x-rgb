@@ -7,7 +7,7 @@ import json
 import pytest
 
 from g915x_rgb.auto_switch import AutoSwitchRules
-from g915x_rgb.gkey_actions import load_gkey_actions
+from g915x_rgb.gkey_actions import load_gkey_sets
 from g915x_rgb.keyboard_layout import KEY_BY_NAME, KEY_GROUPS, neighbor
 from g915x_rgb.profile import Profile, load_all_profiles
 
@@ -124,13 +124,13 @@ def test_deleting_a_profile_clears_what_points_to_it(editor):
     editor.setOption("lock_action", "profile")
     editor.setOption("lock_profile", "One")
     assert editor.profileUses() == {
-        "rules": ["konsole"], "gkeys": ["G1"], "fallback": True, "lock": True}
+        "rules": ["konsole"], "gkeyRules": [], "gkeys": ["G1"], "fallback": True, "lock": True}
 
     editor.deleteProfile()
     saved = AutoSwitchRules.load()
     assert [(r.class_regex, r.profile) for r in saved.rules] == [("steam", "Two")]
     assert saved.fallback is None
-    assert load_gkey_actions() == {0xB5: {"type": "switch_profile", "target": "Two"},
+    assert load_gkey_sets()["Default"] == {0xB5: {"type": "switch_profile", "target": "Two"},
                                    0xB6: {"type": "text", "text": "One"}}
     assert (editor.options["lock_action"], editor.options["lock_profile"]) == ("off", "")
     assert editor._daemon.calls[-1] == ("apply", "Two", "")
@@ -141,7 +141,7 @@ def test_deleting_an_unused_profile_changes_nothing_else(editor):
     editor.gkeys.setAction(0xB5, "switch_profile", "Two")
     editor.setOption("lock_profile", "Two")
     assert editor.profileUses() == {
-        "rules": [], "gkeys": [], "fallback": False, "lock": False}
+        "rules": [], "gkeyRules": [], "gkeys": [], "fallback": False, "lock": False}
     editor._daemon.calls.clear()
     editor.deleteProfile()
     assert editor._daemon.calls == [("apply", "Two", "")]
@@ -152,7 +152,7 @@ def test_deleting_a_renamed_profile_clears_its_saved_name(editor):
     editor.renameProfile("Unsaved name")
     editor.gkeys.setAction(0xB4, "switch_profile", "Unsaved name")
     editor.deleteProfile()
-    assert AutoSwitchRules.load().rules == [] and load_gkey_actions() == {}
+    assert AutoSwitchRules.load().rules == [] and load_gkey_sets()["Default"] == {}
 
 
 def test_a_failed_deletion_changes_nothing(editor, monkeypatch):
@@ -240,7 +240,7 @@ def test_a_gkey_action_that_cannot_be_saved_is_not_used(editor, monkeypatch):
     editor.gkeys.setAction(180, "text", "kept")
     messages = []
     editor.message.connect(messages.append)
-    monkeypatch.setattr(module, "save_gkey_actions", refuse)
+    monkeypatch.setattr(module, "save_gkey_sets", refuse)
     editor._daemon.calls.clear()
     editor.gkeys.setAction(180, "text", "lost")
     assert editor.gkeys.items[0]["value"] == "kept"
@@ -264,7 +264,7 @@ def test_rules_match_applications_titles_or_both(editor):
     editor.rules.add(" ", "", "Two")            # matches nothing
     assert saved_rules() == [("konsole", None, "One"), (None, "vim", "Two"),
                              ("firefox", "YouTube", "One")]
-    assert shown_rules(editor)[1] == ("", "vim", "Two", "fade")
+    assert shown_rules(editor)[1] == ("", "vim", "Two", "fade", "Default")
 
 
 def test_a_rule_keeps_something_to_match(editor):
@@ -303,14 +303,14 @@ def test_undoing_a_deletion_brings_everything_back(editor):
     editor.setOption("lock_action", "profile")
     editor.setOption("lock_profile", "One")
     editor.setEffect("ambient", "name", "fire")         # not saved
-    before = (saved_rules(), load_gkey_actions(), editor.options, editor.rules.fallback)
+    before = (saved_rules(), load_gkey_sets()["Default"], editor.options, editor.rules.fallback)
 
     deleted = []
     editor.profileDeleted.connect(deleted.append)
     editor.deleteProfile()
     assert deleted == ["One"] and saved_rules() == [("steam", None, "Two")]
     editor.undoDelete()
-    assert (saved_rules(), load_gkey_actions(), editor.options, editor.rules.fallback) == before
+    assert (saved_rules(), load_gkey_sets()["Default"], editor.options, editor.rules.fallback) == before
     assert editor.profile["name"] == "One" and editor.profile["dirty"]
     assert editor.profile["index"] == 0
     assert [(p.name, p.ambient.name) for p in load_all_profiles()] == [("One", ""), ("Two", "")]
@@ -331,7 +331,7 @@ def test_undoing_a_deletion_keeps_later_choices(editor):
     editor.setOption("lock_action", "keep")
     editor.undoDelete()
     assert editor.rules.fallback == "Two"
-    assert load_gkey_actions() == {0xB4: {"type": "text", "text": "hi"}}
+    assert load_gkey_sets()["Default"] == {0xB4: {"type": "text", "text": "hi"}}
     assert editor.options["lock_action"] == "keep"
 
 
@@ -392,3 +392,65 @@ def test_arrow_keys_reach_every_key():
             reached.add(key.name)
             waiting += [neighbor(key, *step) for step in ((1, 0), (-1, 0), (0, 1), (0, -1))]
     assert reached == set(KEY_BY_NAME)
+
+
+def rule_sets():
+    return [(r.class_regex, r.profile, r.gkeys) for r in AutoSwitchRules.load().rules]
+
+
+def test_g_key_sets_are_added_renamed_and_deleted(editor):
+    editor.gkeys.setAction(0xB4, "text", "default")
+    editor.gkeys.addSet(" ")
+    editor.gkeys.addSet("Shell")
+    assert editor.gkeys.currentSet == "Shell" and editor.gkeys.current["type"] == ""
+    editor.gkeys.setAction(0xB4, "text", "ls")
+    editor.gkeys.addSet("shell")
+    assert editor.gkeys.sets == ["Default", "Shell", "shell 2"]
+    editor.gkeys.selectSet("Shell")
+    editor.rules.add("konsole", "", "", "Shell")
+    editor.rules.add("game", "", "One", "")
+    assert editor.rules.patternsUsing("Shell") == ["konsole"]
+
+    editor.gkeys.renameSet("Terminal")
+    assert load_gkey_sets()["Terminal"] == {0xB4: {"type": "text", "text": "ls"}}
+    assert rule_sets() == [("konsole", "", "Terminal"), ("game", "One", "")]
+    editor.gkeys.deleteSet()
+    assert editor.gkeys.currentSet == "Default"
+    assert rule_sets() == [("konsole", "", "Default"), ("game", "One", "")]
+    editor.gkeys.renameSet("Other")
+    editor.gkeys.deleteSet()                    # Default stays
+    assert list(load_gkey_sets()) == ["Default", "shell 2"]
+    assert editor.gkeys.current["value"] == "default"
+
+
+def test_a_profile_is_followed_in_every_set(editor):
+    editor.gkeys.setAction(0xB4, "switch_profile", "One")
+    editor.gkeys.addSet("Shell")
+    editor.gkeys.setAction(0xB5, "switch_profile", "One")
+    editor.renameProfile("Renamed")
+    editor.save()
+    before = load_gkey_sets()
+    assert [a["target"] for actions in before.values() for a in actions.values()] == ["Renamed"] * 2
+    assert editor.profileUses()["gkeys"] == ["G1", "G2 (Shell)"]
+    editor.deleteProfile()
+    assert load_gkey_sets() == {"Default": {}, "Shell": {}}
+    editor.undoDelete()
+    assert load_gkey_sets() == before
+
+
+def test_a_rule_keeps_its_g_keys_when_its_profile_is_deleted(editor):
+    editor.rules.add("a", "", "One")
+    editor.rules.add("b", "", "One", "")
+    editor.rules.add("c", "", "Two")
+    before = rule_sets()
+    uses = editor.profileUses()
+    assert (uses["rules"], uses["gkeyRules"]) == (["a"], ["b"])
+    editor.deleteProfile()
+    assert rule_sets() == [("b", "", ""), ("c", "Two", "Default")]
+    editor.undoDelete()
+    assert rule_sets() == before
+
+    editor.deleteProfile()
+    editor.rules.remove(0)                      # removed since: stays removed
+    editor.undoDelete()
+    assert rule_sets() == [("a", "One", "Default"), ("c", "Two", "Default")]

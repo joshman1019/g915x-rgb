@@ -34,13 +34,6 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    component ProfileButton: QQC2.ToolButton {
-        display: QQC2.AbstractButton.IconOnly
-        QQC2.ToolTip.text: text
-        QQC2.ToolTip.visible: hovered
-        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-    }
-
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
     pageStack.initialPage: Kirigami.Page {
         title: !window.editingProfile ? window.settings[window.page - 3].text
@@ -69,8 +62,8 @@ Kirigami.ApplicationWindow {
                     RowLayout {
                         Layout.margins: Kirigami.Units.smallSpacing
                         Kirigami.Heading { Layout.fillWidth: true; Layout.leftMargin: Kirigami.Units.smallSpacing; level: 4; text: qsTr("Profiles") }
-                        ProfileButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: window.editor.addProfile() }
-                        ProfileButton {
+                        IconButton { icon.name: "list-add"; text: qsTr("New profile"); onClicked: window.editor.addProfile() }
+                        IconButton {
                             icon.name: "overflow-menu"
                             text: qsTr("More for this profile")
                             down: pressed || profileMenu.visible
@@ -245,22 +238,12 @@ Kirigami.ApplicationWindow {
     Component { id: rulesPage; RulesPage { editor: window.editor } }
     Component { id: devicePage; DevicePage { editor: window.editor } }
 
-    Kirigami.PromptDialog {
+    NameDialog {
         id: renameDialog
         title: qsTr("Rename profile")
-        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
-        onOpened: {
-            nameField.text = window.editor.profile.name;
-            nameField.selectAll();
-            nameField.forceActiveFocus();
-        }
-        onAccepted: window.editor.renameProfile(nameField.text)
-        QQC2.TextField {
-            id: nameField
-            maximumLength: 60
-            Accessible.name: qsTr("Profile name")
-            onAccepted: renameDialog.accept()
-        }
+        description: qsTr("Profile name")
+        initial: window.editor.profile.name
+        onNamed: name => window.editor.renameProfile(name)
     }
     Kirigami.PromptDialog {
         id: deleteDialog
@@ -268,6 +251,7 @@ Kirigami.ApplicationWindow {
         // What else the deletion changes, one line each.
         readonly property var effects: [
             uses.rules?.length ? qsTr("App rules removed: %1").arg(uses.rules.join(", ")) : "",
+            uses.gkeyRules?.length ? qsTr("App rules that will only choose G keys: %1").arg(uses.gkeyRules.join(", ")) : "",
             uses.gkeys?.length ? qsTr("G keys cleared: %1").arg(uses.gkeys.join(", ")) : "",
             uses.fallback ? qsTr("Applications without a rule will keep the last chosen profile.") : "",
             uses.lock ? qsTr("The lighting will turn off when the screen locks.") : ""

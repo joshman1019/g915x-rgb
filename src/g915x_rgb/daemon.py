@@ -27,7 +27,13 @@ from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig
 from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
 from .config import get_last_profile, get_options, set_last_profile, set_option
-from .gkey_actions import get_profile_switch_target, load_gkey_actions, uses_typing
+from .gkey_actions import (
+    DEFAULT_SET,
+    NO_SET,
+    get_profile_switch_target,
+    load_gkey_sets,
+    uses_typing,
+)
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
 from .logging_setup import configure as configure_logging
@@ -94,7 +100,9 @@ class Controller:
         self.on_switched = lambda name, reason: None
 
         self._profiles: list[Profile] = []
-        self._gkey_actions: dict[int, dict] = {}
+        self._gkey_sets = {DEFAULT_SET: {}}
+        self._gkey_set = DEFAULT_SET            # chosen by a rule
+        self._gkey_actions: dict[int, dict] = self._gkey_sets[DEFAULT_SET]
         self._current: Profile | None = None    # last applied, saved profile
         self._shown: Profile | None = None      # what is on the keyboard now
         self._generation = 0
@@ -115,19 +123,30 @@ class Controller:
     def reload_profiles(self) -> list[dict]:
         result = load_all_profiles_with_errors()
         self._profiles = result.profiles
-        self._gkey_actions = load_gkey_actions()
         for path, msg in result.errors:
             logger.warning("could not load profile %s: %s", path, msg)
-        self._configure_reactive()
+        self._load_gkey_sets()
         return [{"path": str(p), "error": m} for p, m in result.errors]
 
     def reload_gkey_actions(self) -> None:
-        """Reload shared G-key actions from disk."""
-        self._gkey_actions = load_gkey_actions()
-        self._configure_reactive()
-        if uses_typing(self._gkey_actions):
+        """Reload the G-key sets from disk."""
+        self._load_gkey_sets()
+        if any(map(uses_typing, self._gkey_sets.values())):
             # Ask for permission now, while the person is in the editor.
             self._virtual_keyboard().prepare()
+
+    def _load_gkey_sets(self) -> None:
+        self._gkey_sets = load_gkey_sets()
+        self._use_gkey_set(self._gkey_set)
+
+    def _use_gkey_set(self, name: str) -> None:
+        """Make the G keys do what a set says; nothing for NO_SET."""
+        self._gkey_set = name
+        actions = {} if name == NO_SET else self._gkey_sets.get(
+            name, self._gkey_sets[DEFAULT_SET])
+        if actions is not self._gkey_actions:
+            self._gkey_actions = actions
+            self._configure_reactive()
 
     def find_profile(self, name: str) -> Profile | None:
         for p in self._profiles:
@@ -473,6 +492,7 @@ class Controller:
     def reload_rules(self) -> None:
         self.rules = AutoSwitchRules.load()
         self._last_window = ("", "")
+        self._use_gkey_set(DEFAULT_SET)
         if self._window_source is not None:
             self._window_source.stop()
             self._window_source = None
@@ -498,17 +518,23 @@ class Controller:
         self._apply_rules()
 
     def _apply_rules(self) -> None:
-        """Show the profile for the active window, or the chosen one when no rule matches."""
+        """Use the profile and G keys for the active window.
+
+        When no rule matches, those are the chosen profile and the Default set.
+        """
         win_class, title = self._last_window
         if not self.rules.enabled or self._previewing or not (win_class or title):
             return
         rule = self.rules.match(win_class, title)
+        self._use_gkey_set(rule.gkeys if rule is not None else DEFAULT_SET)
+        if rule is not None and not rule.profile:
+            return
         if rule is not None:
             target, transition = rule.profile, rule.transition or self.rules.transition
         elif self.rules.fallback and self.find_profile(self.rules.fallback):
-            target, transition = self.rules.fallback, self.rules.transition
+            target, transition = self.rules.fallback, self.rules.fallback_transition
         elif self._chosen is not None:
-            target, transition = self._chosen, self.rules.transition
+            target, transition = self._chosen, self.rules.fallback_transition
         else:
             return
         if self._current is None or self._current.name != target:
@@ -601,10 +627,10 @@ class Service(dbus.service.Object):
     def OnActiveWindowChanged(self, win_class, title):
         self._c.window_changed(str(win_class), str(title))
 
-    @dbus.service.method(BUS_NAME, in_signature="", out_signature="s",
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="ss",
                          async_callbacks=("reply", "error"))
     def PickWindow(self, reply, error):
-        """Let the person click a window and return its application class."""
+        """Let the person click a window and return its application class and title."""
         try:
             kwin = self._bus.get_object("org.kde.KWin", "/KWin")
         except dbus.DBusException as e:
@@ -612,7 +638,8 @@ class Service(dbus.service.Object):
             return
         kwin.queryWindowInfo(
             dbus_interface="org.kde.KWin", timeout=120,
-            reply_handler=lambda info: reply(str(info.get("resourceClass", ""))),
+            reply_handler=lambda info: reply(
+                str(info.get("resourceClass", "")), str(info.get("caption", ""))),
             error_handler=error)
 
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="")

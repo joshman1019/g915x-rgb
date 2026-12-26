@@ -13,7 +13,7 @@ No existing Linux tool (OpenRGB, g810-led, libratbag) supports the G915 X. This 
 - Optional typing effects: Glow, Ripple, Starburst and Heat
 - Profiles you can duplicate, reorder and bring back after deleting
 - Profiles that switch with the active application or window title, with a fallback profile (KDE Plasma)
-- G keys that switch profiles, press shortcuts or type text (KDE Plasma)
+- G keys that switch profiles, press shortcuts or type text, with different sets of actions per application (KDE Plasma)
 - Turns off or shows a chosen profile when the screen locks; can dim when idle
 - A Kirigami interface that follows your Plasma theme
 
@@ -71,6 +71,14 @@ Text is typed with your current keyboard layout, so characters that layout
 can't type, such as emoji, are skipped. G keys do nothing while the screen is
 locked.
 
+To make the G keys do something else in one application, add a set at the top
+of the G keys page, then choose it for that application on the **App rules**
+page. A rule can also turn the G keys off, and can leave the lighting
+unchanged. The **Default** set is used everywhere else.
+
+A turned-off G key only has no action from this app. Applications and KDE
+still receive the key.
+
 To have a G key open an application or run a command, add a custom shortcut in
 KDE's shortcut settings; the page explains how and links to them. KDE shows the
 G keys under its own names, such as "Tools" for G1. G8 and G9 arrive as
@@ -85,7 +93,7 @@ Settings live in `~/.config/g915x-rgb/`:
 | `profiles/`          | One JSON file per profile                                             |
 | `profile_order.json` | The order of the profiles                                             |
 | `auto_switch.json`   | Application rules and the fallback profile                            |
-| `gkeys.json`         | G-key actions                                                         |
+| `gkeys.json`         | G-key actions, by set                                                 |
 | `config.json`        | Device options, the last chosen profile, Plasma's G-key permission and whether setup is done |
 
 ## Logs

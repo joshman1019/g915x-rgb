@@ -69,7 +69,7 @@ def test_saves_actions_under_default_set(tmp_path, monkeypatch):
         }
     }
 
-    gkey_actions.save_gkey_actions(actions)
+    gkey_actions.save_gkey_sets({"Default": actions})
 
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data == {
@@ -95,9 +95,9 @@ def test_saved_actions_load_correctly(tmp_path, monkeypatch):
         }
     }
 
-    gkey_actions.save_gkey_actions(actions)
+    gkey_actions.save_gkey_sets({"Default": actions})
 
-    assert gkey_actions.load_gkey_actions() == actions
+    assert gkey_actions.load_gkey_sets()["Default"] == actions
 
 
 def test_rename_profile_target_updates_memory_and_saved_actions(
@@ -116,9 +116,9 @@ def test_rename_profile_target_updates_memory_and_saved_actions(
     assert rename_profile_target(actions, "Old", "New")
     assert actions[0xB4]["target"] == "New"
 
-    gkey_actions.save_gkey_actions(actions)
+    gkey_actions.save_gkey_sets({"Default": actions})
 
-    assert gkey_actions.load_gkey_actions() == {
+    assert gkey_actions.load_gkey_sets()["Default"] == {
         0xB4: {
             "type": "switch_profile",
             "target": "New",
@@ -147,6 +147,19 @@ def test_typing_actions_are_saved_and_loaded(tmp_path, monkeypatch):
     monkeypatch.setattr(gkey_actions, "GKEYS_PATH", tmp_path / "gkeys.json")
     actions = {0xB4: {"type": "keys", "keys": "Ctrl+K, Ctrl+C"},
                0xB5: {"type": "text", "text": "hello"}}
-    gkey_actions.save_gkey_actions(actions)
-    assert gkey_actions.load_gkey_actions() == actions
+    gkey_actions.save_gkey_sets({"Default": actions})
+    assert gkey_actions.load_gkey_sets()["Default"] == actions
     assert gkey_actions.get_profile_switch_target(actions, 0xB4) is None
+
+
+def test_sets_keep_their_names_with_default_first(tmp_path, monkeypatch):
+    path = tmp_path / "gkeys.json"
+    monkeypatch.setattr(gkey_actions, "GKEYS_PATH", path)
+    assert gkey_actions.load_gkey_sets() == {"Default": {}}
+    text = {"type": "text", "text": "ls"}
+    path.write_text(json.dumps({"sets": {
+        "Shell": {"180": text, "7": text, "x": text}, "Broken": 3, "": {"180": text}}}))
+    sets = gkey_actions.load_gkey_sets()
+    assert list(sets.items()) == [("Default", {}), ("Shell", {0xB4: text}), ("Broken", {})]
+    gkey_actions.save_gkey_sets(sets)
+    assert gkey_actions.load_gkey_sets() == sets
