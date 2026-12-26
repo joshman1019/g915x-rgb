@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 
-from PySide6.QtCore import Property, QObject, QProcess, Signal, Slot
+from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtGui import QKeySequence
 
 from .gkey_actions import (
@@ -132,7 +132,8 @@ class GKeysEditor(QObject):
     def setAction(self, address: int, action_type: str, value: str) -> None:
         """Assign a G key's action; an empty type removes it.
 
-        value is the target profile, the keys to press or the text to type.
+        value is the target profile, the keys to press, the text to type or the
+        command to run. The other types have none.
         """
         if address not in GKEY_ADDRESSES:
             return
@@ -157,12 +158,6 @@ class GKeysEditor(QObject):
     def retryAccess(self) -> None:
         """Ask again for permission to press keys, after it was declined."""
         self._daemon.retry_macro_access()
-
-    @Slot()
-    def openShortcutSettings(self) -> None:
-        """Open KDE's shortcut settings, where G keys can run commands."""
-        if not QProcess.startDetached("systemsettings", ["kcm_keys"])[0]:
-            self.message.emit("Could not open KDE's shortcut settings")
 
     def _describe(self, address: int) -> dict:
         action = self._actions.get(address)

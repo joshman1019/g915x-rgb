@@ -14,20 +14,25 @@ GKeySets = dict[str, dict[int, dict]]
 DEFAULT_SET = "Default"
 NO_SET = ""
 
-# Each action type, and the field that holds its value.
-ACTION_FIELDS = {"switch_profile": "target", "keys": "keys", "text": "text"}
+# Each action type, and the field that holds its value, if it needs one.
+ACTION_FIELDS = {
+    "switch_profile": "target", "keys": "keys", "text": "text", "command": "command",
+    "next_profile": None, "previous_profile": None,
+    "brightness_up": None, "brightness_down": None, "toggle_lights": None,
+}
 TYPING_ACTIONS = ("keys", "text")
 
 
 def make_action(action_type: str, value: str) -> dict | None:
     """An action of a type with its value, or None if either is not valid."""
-    action = {"type": action_type, ACTION_FIELDS.get(action_type, ""): value}
+    field = ACTION_FIELDS.get(action_type)
+    action = {"type": action_type, **({field: value} if field else {})}
     return action if _valid_action(action) else None
 
 
 def action_value(action: dict | None) -> str:
-    """The value of an action: its target profile, keys or text."""
-    return action.get(ACTION_FIELDS.get(action.get("type"), ""), "") if action else ""
+    """The value of an action: its target profile, keys, text or command."""
+    return action.get(ACTION_FIELDS.get(action.get("type")), "") if action else ""
 
 
 def uses_typing(actions: dict[int, dict]) -> bool:
@@ -36,10 +41,13 @@ def uses_typing(actions: dict[int, dict]) -> bool:
 
 
 def _valid_action(action: object) -> bool:
-    """Return whether an action has a known type and a value."""
+    """Return whether an action has a known type, and a value if it needs one."""
     if not isinstance(action, dict) or action.get("type") not in ACTION_FIELDS:
         return False
-    value = action.get(ACTION_FIELDS[action["type"]])
+    field = ACTION_FIELDS[action["type"]]
+    if field is None:
+        return True
+    value = action.get(field)
     return isinstance(value, str) and bool(value.strip())
 
 

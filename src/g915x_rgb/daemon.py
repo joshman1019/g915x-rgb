@@ -42,6 +42,7 @@ from .gkey_actions import (
 )
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
+from .launch import launch
 from .logging_setup import configure as configure_logging
 from .login import first_since_login
 from .macros import plan_keys, plan_text
@@ -499,6 +500,15 @@ class Controller:
                 return events
 
             self._virtual_keyboard().send(type_text)
+        elif action.get("type") == "command":
+            launch(action["command"])
+        elif action.get("type") in ("next_profile", "previous_profile"):
+            self.step_profile(1 if action["type"] == "next_profile" else -1, reason="gkey")
+        elif action.get("type") in ("brightness_up", "brightness_down"):
+            up = action["type"] == "brightness_up"
+            self.step_brightness(BRIGHTNESS_STEP if up else -BRIGHTNESS_STEP)
+        elif action.get("type") == "toggle_lights":
+            self.set_option("lights_on", not self.options["lights_on"])
 
     def _virtual_keyboard(self) -> VirtualKeyboard:
         if self._keyboard is None:

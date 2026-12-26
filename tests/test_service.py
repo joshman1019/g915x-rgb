@@ -634,3 +634,23 @@ def test_stepping_goes_round_the_profiles(ctl):
         assert c.step_profile(step)
         start = (start + step) % len(names)
         assert seen[-1] == (names[start], "command")
+
+
+def test_gkeys_control_the_lighting_and_run_commands(ctl, monkeypatch):
+    c, _kb = ctl
+    ran = []
+    monkeypatch.setattr(daemon, "launch", ran.append)
+    c._gkey_actions = {0xB4: {"type": "command", "command": "konsole"},
+                       0xB5: {"type": "next_profile"}, 0xB6: {"type": "previous_profile"},
+                       0xB7: {"type": "brightness_down"}, 0xB8: {"type": "toggle_lights"}}
+    for address in range(0xB4, 0xB9):
+        c._key_pressed(address)
+    assert ran == ["konsole"]
+    assert c.status.current_profile == "Red"            # one step on, and one back
+    assert (c.options["brightness"], c.options["lights_on"]) == (90, False)
+
+
+def test_commands_really_run(tmp_path):
+    from g915x_rgb.launch import launch
+    launch(f"echo done > '{tmp_path}/out'")
+    assert wait(lambda: (tmp_path / "out").exists() and (tmp_path / "out").read_text() == "done\n")

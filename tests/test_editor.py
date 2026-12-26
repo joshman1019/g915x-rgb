@@ -72,19 +72,13 @@ def test_typing_permission_can_be_asked_again(editor):
     assert ("retry_macro_access",) in editor._daemon.calls
 
 
-def test_shortcut_settings_open_or_report(editor, monkeypatch):
-    import g915x_rgb.gkeys_editor as module
-    launched, messages = [], []
-    editor.message.connect(messages.append)
-
-    monkeypatch.setattr(module.QProcess, "startDetached",
-                        lambda *args: (launched.append(args), (True, 1))[1])
-    editor.gkeys.openShortcutSettings()
-    assert launched == [("systemsettings", ["kcm_keys"])] and not messages
-
-    monkeypatch.setattr(module.QProcess, "startDetached", lambda *args: (False, 0))
-    editor.gkeys.openShortcutSettings()
-    assert messages == ["Could not open KDE's shortcut settings"]
+def test_gkeys_take_actions_with_and_without_a_value(editor):
+    keys = editor.gkeys
+    keys.setAction(0xB4, "command", "  konsole ")
+    keys.setAction(0xB5, "toggle_lights", "")
+    keys.setAction(0xB6, "command", " ")            # nothing to run: refused
+    assert [(i["type"], i["value"]) for i in keys.items[:3]] == [
+        ("command", "konsole"), ("toggle_lights", ""), ("", "")]
 
 
 def test_blend_spans_the_selection_and_resets(editor):
