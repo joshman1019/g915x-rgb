@@ -92,8 +92,15 @@ def test_the_window_closes_to_the_tray_and_opens_again(editor, monkeypatch):
     window.close()
     assert not window.isVisible()
     assert ("stop_preview",) in editor._daemon.calls
+    editor.screen.setPage("effects")
+    editor.setEffect("ambient", "name", "fire")
+    assert not editor.screen._frames.isActive()     # nobody would see it
+    editor.undo()
 
     main.show_window()
+    editor.setEffect("ambient", "name", "fire")
+    assert editor.screen._frames.isActive()
+    editor.undo()
     editor.addProfile()
     window.close()
     assert window.isVisible() and evaluate(window, "closeDialog.visible")

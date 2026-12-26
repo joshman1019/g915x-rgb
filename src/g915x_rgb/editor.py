@@ -193,8 +193,11 @@ class Editor(QObject):
     def windowClosed(self) -> None:
         """Stop drawing and previewing while only the tray icon is left."""
         self._push.stop()
-        self._screen.stop()
+        self._screen.set_shown(False)
         self._daemon.stop_preview()
+
+    def window_shown(self) -> None:
+        self._screen.set_shown(True)
 
     def _send_preview(self) -> None:
         self._daemon.preview(json.dumps(self._p.to_dict()))

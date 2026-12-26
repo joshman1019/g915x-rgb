@@ -59,6 +59,7 @@ class App:
         if self.window is None:         # its files did not load; the log says why
             self._app.exit(1)
             return
+        self.editor.window_shown()
         self.window.show()
         self.window.raise_()
         self.window.requestActivate()

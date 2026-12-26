@@ -33,7 +33,7 @@ class Thumbnail(QQuickPaintedItem):
         self._frame: dict = {}
         self._playing = False
         self._timer = QTimer(self, interval=FRAME_MS)
-        self._timer.timeout.connect(self._draw)
+        self._timer.timeout.connect(self._play)
         self.visibleChanged.connect(self._run)
 
     def _set_look(self, look: str) -> None:
@@ -63,6 +63,10 @@ class Thumbnail(QQuickPaintedItem):
             self._timer.start()
         else:
             self._timer.stop()
+
+    def _play(self) -> None:
+        if self.window() is not None and self.window().isVisible():
+            self._draw()
 
     def _draw(self, now: float | None = None) -> None:
         p = self._profile

@@ -65,6 +65,7 @@ class ScreenKeyboard(QObject):
         self.model = KeyModel(self)
         self.page = "colors"
         self._playing = True
+        self._shown = True              # False while the window is closed
         self._player = EffectPlayer()
         self._startup_ends = 0.0        # when a preview of the effect at login ends
         self._overlay = ReactiveOverlay("", BLACK)
@@ -118,12 +119,14 @@ class ScreenKeyboard(QObject):
         if frame != self.model.colors:
             self.model.colors = frame
             self.model.refresh(KeyModel.LIT)
-        run = (animate and (self._playing or previewing)) or typing
+        run = self._shown and ((animate and (self._playing or previewing)) or typing)
         if run != self._frames.isActive():
             self._frames.start() if run else self._frames.stop()
 
-    def stop(self) -> None:
-        self._frames.stop()
+    def set_shown(self, shown: bool) -> None:
+        """Whether anyone can see it; nothing moves otherwise."""
+        self._shown = shown
+        self.render()
 
     keys = Property(QObject, lambda self: self.model, constant=True)
     layoutWidth = Property(float, lambda self: LAYOUT_WIDTH, constant=True)
