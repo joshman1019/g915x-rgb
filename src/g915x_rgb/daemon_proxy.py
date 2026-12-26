@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 
-from PySide6.QtCore import SLOT, QObject, Signal, Slot
+from PySide6.QtCore import SLOT, QObject, QTimer, Signal, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusPendingCallWatcher
 
 logger = logging.getLogger("g915x.proxy")
@@ -78,6 +78,13 @@ class DaemonProxy(QObject):
 
     def reload_rules(self) -> None:
         self._call("ReloadRules")
+
+    def reload_schedule(self) -> None:
+        self._call("ReloadSchedule")
+
+    def restart(self) -> None:
+        """End the service, and start it again with new settings."""
+        self._call("Quit", done=lambda _r: QTimer.singleShot(1000, self, self.refresh))
 
     def reload_gkey_actions(self) -> None:
         self._call("ReloadGKeyActions")

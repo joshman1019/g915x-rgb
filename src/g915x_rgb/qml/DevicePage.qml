@@ -54,6 +54,22 @@ ColumnLayout {
             }
         }
         Setting {
+            label: qsTr("Layout")
+            QQC2.ComboBox {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                Accessible.name: parent.label
+                model: [qsTr("US (ANSI)"), qsTr("European (ISO)")]
+                currentIndex: root.editor.options.layout === "iso" ? 1 : 0
+                onActivated: index => root.editor.setLayout(index === 1 ? "iso" : "ansi")
+            }
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: root.editor.options.layout !== root.editor.shownLayout
+            type: Kirigami.MessageType.Information
+            text: qsTr("Quit this app and open it again to show and color the keys of the new layout.")
+        }
+        Setting {
             label: qsTr("Battery")
             visible: root.hasBattery
             QQC2.Label {

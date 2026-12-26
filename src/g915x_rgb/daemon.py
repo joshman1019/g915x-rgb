@@ -16,6 +16,7 @@ import os
 import signal
 import sys
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 
 import dbus
 import dbus.mainloop.glib
@@ -24,7 +25,7 @@ from gi.repository import GLib
 
 from . import APP_ID
 from .animation import ANIMATIONS, STARTUP_SECONDS
-from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
+from .auto_switch import AutoSwitchRules
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
 from .config import (
     OPTION_CHOICES,
@@ -56,8 +57,10 @@ from .profile import (
 )
 from .reactive import HAVE_EVDEV, KeyEventReader, ReactiveOverlay, find_keyboard_event_devices
 from .renderer import Renderer
+from .schedule import LIGHTS_OFF, UNCHANGED, Schedule
 from .transitions import TRANSITIONS, TransitionConfig
 from .virtual_keyboard import VirtualKeyboard
+from .window_sources import WindowSource, detect_compositor, window_source
 
 BUS_NAME = "org.g915xrgb.Controller"
 OBJECT_PATH = "/org/g915xrgb/Controller"
@@ -66,6 +69,7 @@ POLL_SECONDS = 2
 SETTLE_SECONDS = 2
 BATTERY_SECONDS = 60
 LOCK_KEYS_MS = 200
+SCHEDULE_SECONDS = 10
 LOW_BATTERY = 15
 IDLE_BRIGHTNESS = 0.15
 BRIGHTNESS_STEP = 10
@@ -105,6 +109,7 @@ class Controller:
         self._lock_keys = LockKeys()
         self._lock_keys.set_colors(self.options)
         self.rules = AutoSwitchRules.load()
+        self._schedule = Schedule.load()
         self.on_status = lambda status: None
         self.on_switched = lambda name, reason: None
 
@@ -123,7 +128,7 @@ class Controller:
         self._idle = False
         self._reactive: ReactiveOverlay | None = None
         self._reader: KeyEventReader | None = None
-        self._window_source: KWinSource | None = None
+        self._window_source: WindowSource | None = None
         self._last_window = ("", "")
         self._chosen: str | None = None         # picked by the person, not a rule
         self._idle_watch: tuple[IdleWatcher, int] | None = None
@@ -533,6 +538,30 @@ class Controller:
         """Ask again for permission to type, after it was declined."""
         self._virtual_keyboard().retry()
 
+    # ---------- schedule ----------
+    def reload_schedule(self) -> None:
+        self._schedule = Schedule.load()
+
+    def check_schedule(self, now: datetime | None = None) -> bool:
+        """Make the changes that have become due; later, if a profile is being edited."""
+        now = now or datetime.now()
+        if self._previewing or not (due := self._schedule.due(now)):
+            return True
+        self._schedule.done = now
+        try:
+            self._schedule.save()
+        except OSError as e:
+            logger.warning("could not save the schedule: %s", e)
+        for entry in due:
+            if entry.profile and self.set_profile(entry.profile, "fade", reason="schedule"):
+                self._apply_rules()         # an application's own profile stays
+            if entry.brightness == LIGHTS_OFF:
+                self.set_option("lights_on", False)
+            elif entry.brightness != UNCHANGED:
+                self.set_option("brightness", entry.brightness)
+                self.set_option("lights_on", True)
+        return True
+
     # ---------- application rules ----------
     def reload_rules(self) -> None:
         self.rules = AutoSwitchRules.load()
@@ -541,12 +570,10 @@ class Controller:
         if self._window_source is not None:
             self._window_source.stop()
             self._window_source = None
-        if self.rules.enabled and detect_compositor() == "kwin":
-            script = find_kwin_script()
-            if script is not None:
-                source = KWinSource(script)
-                if source.start():
-                    self._window_source = source
+        if self.rules.enabled:
+            source = window_source(self.window_changed)
+            if source is not None and source.start():
+                self._window_source = source
         self.status.auto_switch = self._window_source is not None
         self.emit_status()
 
@@ -561,6 +588,11 @@ class Controller:
             # such as with a G key. Some titles change many times a second.
             return
         self._apply_rules()
+
+    @property
+    def last_window(self) -> tuple[str, str]:
+        """The application class and title of the active window, or the one before the editor."""
+        return self._last_window
 
     def _apply_rules(self) -> None:
         """Use the profile and G keys for the active window.
@@ -670,6 +702,10 @@ class Service(dbus.service.Object):
     def ReloadRules(self):
         self._c.reload_rules()
 
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
+    def ReloadSchedule(self):
+        self._c.reload_schedule()
+
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="s")
     def GetStatus(self):
         return json.dumps(asdict(self._c.status))
@@ -688,7 +724,13 @@ class Service(dbus.service.Object):
     @dbus.service.method(BUS_NAME, in_signature="", out_signature="ss",
                          async_callbacks=("reply", "error"))
     def PickWindow(self, reply, error):
-        """Let the person click a window and return its application class and title."""
+        """Let the person click a window and return its application class and title.
+
+        Without KWin, that is the last window used before the editor.
+        """
+        if detect_compositor() != "kwin":
+            reply(*self._c.last_window)
+            return
         try:
             kwin = self._bus.get_object("org.kde.KWin", "/KWin")
         except dbus.DBusException as e:
@@ -748,6 +790,7 @@ def run(controller: Controller | None = None) -> int:
     controller.boot()
     GLib.timeout_add_seconds(POLL_SECONDS, controller.poll_device)
     GLib.timeout_add_seconds(BATTERY_SECONDS, controller.poll_battery)
+    GLib.timeout_add_seconds(SCHEDULE_SECONDS, controller.check_schedule)
     GLib.timeout_add(LOCK_KEYS_MS, controller.poll_lock_keys)
     try:
         loop.run()

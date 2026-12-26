@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import sys
 
 import dbus
 
+from .backend import PRODUCT_ID, VENDOR_ID
 from .config import get_last_profile
 from .profile import load_all_profiles
 from .transitions import TRANSITIONS
@@ -84,6 +86,19 @@ def lights(args) -> None:
     print("on" if on else "off")
 
 
+def list_devices(_args) -> None:
+    """What a request to support another keyboard should include."""
+    found = set()                   # a device has several interfaces
+    for path in glob.glob("/sys/class/hidraw/hidraw*/device/uevent"):
+        with open(path) as f:
+            info = dict(line.strip().split("=", 1) for line in f if "=" in line)
+        bus, vendor, product = (int(part, 16) for part in info["HID_ID"].split(":"))
+        if vendor == VENDOR_ID:
+            supported = "supported" if product == PRODUCT_ID else "not supported"
+            found.add(f"{vendor:04x}:{product:04x}  bus {bus}  {info.get('HID_NAME', '')}  ({supported})")
+    print("\n".join(sorted(found)) or "No Logitech devices found")
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="g915x-rgbctl", description="Control the lighting of a Logitech G915 X keyboard.")
@@ -105,6 +120,7 @@ def parser() -> argparse.ArgumentParser:
     add("previous", step, "switch to the previous profile", step=-1)
     add("brightness", brightness, "show or change the brightness").add_argument(
         "level", nargs="?", help="a percentage, or a change such as +10 or -10")
+    add("devices", list_devices, "list the Logitech devices, to ask for support of one")
     add("on", lights, "turn the lights on", on=True)
     add("off", lights, "turn the lights off", on=False)
     add("toggle", lights, "turn the lights on or off", on=None)

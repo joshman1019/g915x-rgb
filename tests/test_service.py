@@ -594,7 +594,8 @@ def test_older_files_keep_their_transition_when_no_rule_matches():
     assert daemon.AutoSwitchRules.from_dict(rules.to_dict()) == rules
 
 
-def test_picking_a_window_returns_its_application_and_title():
+def test_picking_a_window_returns_its_application_and_title(monkeypatch):
+    monkeypatch.setattr(daemon, "detect_compositor", lambda: "kwin")
     class KWin:
         def queryWindowInfo(self, *, reply_handler, **_kw):
             reply_handler({"resourceClass": "org.kde.konsole", "caption": "app : claude"})
@@ -603,6 +604,10 @@ def test_picking_a_window_returns_its_application_and_title():
     replies = []
     daemon.Service.PickWindow(service, lambda *r: replies.append(r), pytest.fail)
     assert replies == [("org.kde.konsole", "app : claude")]
+    monkeypatch.setattr(daemon, "detect_compositor", lambda: "sway")
+    service._c = SimpleNamespace(last_window=("foot", "vim"))
+    daemon.Service.PickWindow(service, lambda *r: replies.append(r), pytest.fail)
+    assert replies[1] == ("foot", "vim")
 
 
 def test_brightness_and_the_light_switch_apply_to_every_profile(ctl):

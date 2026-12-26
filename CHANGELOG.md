@@ -11,6 +11,33 @@
   a fade.
 - **Pick a window** also shows the title of the window, to help write a rule
   that matches titles.
+- Several effects at once: up to four layers over the background effect, on all
+  keys, a group or chosen keys.
+- Effects that show CPU load, memory use or CPU temperature as a bar.
+- Caps Lock and Num Lock can light up in a color of their own while they are on.
+- A brightness for every profile, and a switch for the lights.
+- A schedule changes the profile or the brightness at set times.
+- An optional icon in the system tray, to switch profiles and change the
+  brightness. With it, the app keeps running when its window closes.
+- `g915x-rgbctl` controls the lighting from a terminal or a script.
+- G keys can run commands, go to the next or previous profile, change the
+  brightness, and turn the lights on or off.
+- New profiles can start from a ready-made look.
+- Profiles can be exported to a file and imported.
+- Blends go down or outward too, keys can be made brighter or darker, keys of
+  the same color can be selected together, and recent colors are offered again.
+- App rules work on Hyprland and Sway. This has only been tested with simulated
+  windows.
+- The European (ISO) layout can be chosen on the Device page. It has not been
+  tested on such a keyboard.
+
+### Changed
+
+- A new profile, or a copy of one, asks for its name first.
+- Profiles and effects are shown as small keyboards that move under the pointer.
+- Opening the app a second time brings up the window that is already open.
+- The G keys page no longer explains KDE's shortcut settings, now that G keys can
+  run commands themselves. Shortcuts made there still work.
 
 ## 0.5.0 (2026-12-24)
 

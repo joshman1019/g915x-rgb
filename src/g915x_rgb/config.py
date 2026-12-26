@@ -22,10 +22,12 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "brightness": 100,          # percent, on top of what the profile says
     "caps_lock_color": "",      # shown while it is on; "" = the profile's color
     "num_lock_color": "",
+    "layout": "ansi",           # used from the next start
 }
 OPTION_CHOICES: dict[str, Container] = {
     "lock_action": ("off", "keep", "profile"),
     "brightness": range(5, 101),
+    "layout": ("ansi", "iso"),
 }
 
 

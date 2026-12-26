@@ -12,13 +12,14 @@ Kirigami.ApplicationWindow {
 
     required property var editor
     // The first three belong to the profile; the rest apply whichever profile is on.
-    readonly property var pages: ["colors", "effects", "typing", "gkeys", "rules", "device"]
+    readonly property var pages: ["colors", "effects", "typing", "gkeys", "rules", "schedule", "device"]
     property int page: 0
     readonly property bool editingProfile: page < 3
     readonly property var settings: [
         { page: 3, text: qsTr("G keys"), icon: "input-gaming" },
         { page: 4, text: qsTr("App rules"), icon: "preferences-system-windows" },
-        { page: 5, text: qsTr("Device"), icon: "configure" }
+        { page: 5, text: qsTr("Schedule"), icon: "clock" },
+        { page: 6, text: qsTr("Device"), icon: "configure" }
     ]
     property bool closing: false
     // Closing ends the app, even with a tray icon.
@@ -233,7 +234,7 @@ Kirigami.ApplicationWindow {
 
                     Loader {
                         width: scroll.availableWidth
-                        sourceComponent: [colorsPage, effectsPage, typingPage, gkeysPage, rulesPage, devicePage][window.page]
+                        sourceComponent: [colorsPage, effectsPage, typingPage, gkeysPage, rulesPage, schedulePage, devicePage][window.page]
                     }
                 }
             }
@@ -245,6 +246,7 @@ Kirigami.ApplicationWindow {
     Component { id: typingPage; TypingPage { editor: window.editor } }
     Component { id: gkeysPage; GKeysPage { editor: window.editor } }
     Component { id: rulesPage; RulesPage { editor: window.editor } }
+    Component { id: schedulePage; SchedulePage { editor: window.editor } }
     Component { id: devicePage; DevicePage { editor: window.editor } }
 
     NewProfileDialog {
@@ -294,6 +296,7 @@ Kirigami.ApplicationWindow {
             uses.rules?.length ? qsTr("App rules removed: %1").arg(uses.rules.join(", ")) : "",
             uses.gkeyRules?.length ? qsTr("App rules that will only choose G keys: %1").arg(uses.gkeyRules.join(", ")) : "",
             uses.gkeys?.length ? qsTr("G keys cleared: %1").arg(uses.gkeys.join(", ")) : "",
+            uses.times?.length ? qsTr("Removed from the schedule: %1").arg(uses.times.join(", ")) : "",
             uses.fallback ? qsTr("Applications without a rule will keep the last chosen profile.") : "",
             uses.lock ? qsTr("The lighting will turn off when the screen locks.") : ""
         ].filter(text => text !== "")

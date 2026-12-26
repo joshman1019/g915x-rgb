@@ -66,7 +66,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.editor.rules.enabled && root.editor.status.auto_switch === false
         type: Kirigami.MessageType.Information
-        text: qsTr("Switching by application needs KDE Plasma.")
+        text: qsTr("Switching by application needs KDE Plasma, Hyprland or Sway.")
     }
     Panel {
         title: qsTr("Switch by application")

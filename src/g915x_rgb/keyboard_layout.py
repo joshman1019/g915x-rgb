@@ -8,6 +8,8 @@ Coordinates are in key-unit space where 1 unit = standard 1u key width.
 
 from dataclasses import dataclass
 
+from .config import get_options
+
 
 @dataclass
 class KeyDef:
@@ -201,6 +203,22 @@ G915X_KEYS: list[KeyDef] = [
     KeyDef("Num0",  _hid(0x62), NUM_X, ROW_5, w=2.0, group="numeric", label="0"),
     KeyDef("Num.",  _hid(0x63), NUM_X + 2.0, ROW_5, group="numeric", label="."),
 ]
+
+
+def _iso(keys: list[KeyDef]) -> list[KeyDef]:
+    """The European variant: a tall Enter, and a key more on each side of the letters."""
+    changed = {
+        "Enter": KeyDef("Enter", _hid(0x28), MAIN_X + 13.75, ROW_2, w=1.25, h=2.0, label="Ent"),
+        "\\": KeyDef("#", _hid(0x32), MAIN_X + 12.75, ROW_3),
+        "LShift": KeyDef("LShift", 0x69, MAIN_X, ROW_4, w=1.25, group="modifiers", label="Shift"),
+    }
+    return [changed.get(k.name, k) for k in keys] + [
+        KeyDef("<", _hid(0x64), MAIN_X + 1.25, ROW_4)]
+
+
+LAYOUT: str = get_options()["layout"]
+if LAYOUT == "iso":
+    G915X_KEYS = _iso(G915X_KEYS)
 
 # Build lookup dicts
 KEY_BY_NAME: dict[str, KeyDef] = {k.name: k for k in G915X_KEYS}

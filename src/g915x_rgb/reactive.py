@@ -29,7 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .animation import RGB
-from .keyboard_layout import G915X_KEYS, KEY_BY_NAME
+from .keyboard_layout import G915X_KEYS, KEY_BY_NAME, LAYOUT
 
 logger = logging.getLogger("g915x.reactive")
 
@@ -86,6 +86,9 @@ _EVDEV_TO_NAME: dict[int, str] = {
     125: "LGui", 127: "Menu",
     163: "Next", 164: "Play", 165: "Prev",
 }
+
+if LAYOUT == "iso":
+    _EVDEV_TO_NAME.update({43: "#", 86: "<"})
 
 EVDEV_TO_ADDR: dict[int, int] = {
     code: KEY_BY_NAME[name].address

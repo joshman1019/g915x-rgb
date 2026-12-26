@@ -122,7 +122,7 @@ def test_deleting_a_profile_clears_what_points_to_it(editor):
     editor.setOption("lock_action", "profile")
     editor.setOption("lock_profile", "One")
     assert editor.profileUses() == {
-        "rules": ["konsole"], "gkeyRules": [], "gkeys": ["G1"], "fallback": True, "lock": True}
+        "rules": ["konsole"], "gkeyRules": [], "gkeys": ["G1"], "times": [], "fallback": True, "lock": True}
 
     editor.deleteProfile()
     saved = AutoSwitchRules.load()
@@ -139,7 +139,7 @@ def test_deleting_an_unused_profile_changes_nothing_else(editor):
     editor.gkeys.setAction(0xB5, "switch_profile", "Two")
     editor.setOption("lock_profile", "Two")
     assert editor.profileUses() == {
-        "rules": [], "gkeyRules": [], "gkeys": [], "fallback": False, "lock": False}
+        "rules": [], "gkeyRules": [], "gkeys": [], "times": [], "fallback": False, "lock": False}
     editor._daemon.calls.clear()
     editor.deleteProfile()
     assert editor._daemon.calls == [("apply", "Two", "")]

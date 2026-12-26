@@ -16,7 +16,9 @@ from .config import (
 from .daemon_proxy import DaemonProxy
 from .gkeys_editor import GKeysEditor
 from .history import History
-from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, neighbor
+from .keyboard_layout import (
+    ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, LAYOUT, neighbor,
+)
 from .login_service import LoginService
 from .profile import (
     AnimationProfile, LayerProfile, Profile, create_default_profile, duplicate_profile, free_name,
@@ -24,6 +26,7 @@ from .profile import (
 )
 from .profile_files import read_profiles, write_profiles
 from .rules_editor import RulesEditor
+from .schedule_editor import ScheduleEditor
 from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
 from .setup import Setup
 from .starters import starters
@@ -76,6 +79,7 @@ class Editor(QObject):
 
         self._gkeys = GKeysEditor(self._daemon, lambda: {p.name for p in self._profiles}, self)
         self._rules = RulesEditor(self._daemon, self)
+        self._schedule = ScheduleEditor(self._daemon, self)
         self._gkeys.setReplaced.connect(self._rules.replace_set)
         self._login = LoginService(self)
         self._login.started.connect(self._daemon.refresh)
@@ -85,7 +89,7 @@ class Editor(QObject):
         first_run = not is_setup_done() and {p.name for p in self._profiles} <= {"Default"}
         self._setup = Setup(first_run, self)
         self._tray = TraySetting(self)
-        for part in (self._gkeys, self._rules, self._login, self._setup, self._tray):
+        for part in (self._gkeys, self._rules, self._schedule, self._login, self._setup, self._tray):
             part.message.connect(self.message)
         self._login.query()
 
@@ -146,6 +150,7 @@ class Editor(QObject):
         if old and old != p.name:
             self._gkeys.rename_profile(old, p.name)
             self._rules.rename_profile(old, p.name)
+            self._schedule.rename_profile(old, p.name)
             if self._options["lock_profile"] == old:
                 self.setOption("lock_profile", p.name)
 
@@ -312,6 +317,7 @@ class Editor(QObject):
             "rules": self._rules.patterns_for(names, with_gkeys=False),
             "gkeyRules": self._rules.patterns_for(names, with_gkeys=True),
             "gkeys": self._gkeys.keys_for(names),
+            "times": self._schedule.times_for(names),
             "fallback": self._rules.fallback in names,
             "lock": (self._options["lock_action"] == "profile"
                      and self._options["lock_profile"] in names),
@@ -349,6 +355,7 @@ class Editor(QObject):
         names = self._names(p)
         self._deleted = (p, self._index, [part(names) for part in (
             self._rules.forget_profiles, self._gkeys.forget_profiles,
+            self._schedule.forget_profiles,
             self._forget_lock_profile)])
         self._profiles.remove(p)
         self._index = min(self._index, len(self._profiles) - 1)
@@ -585,7 +592,7 @@ class Editor(QObject):
 
     def _on_switched(self, name: str, reason: str) -> None:
         # Follow automatic switches, but never away from unsaved work.
-        if (reason.startswith("window:") or reason in ("gkey", "command")) and not self._history.is_dirty(self._p):
+        if (reason.startswith("window:") or reason in ("gkey", "command", "schedule")) and not self._history.is_dirty(self._p):
             for i, p in enumerate(self._profiles):
                 if p.name == name and i != self._index:
                     self._index = i
@@ -601,6 +608,12 @@ class Editor(QObject):
         self._options[name] = value
         self._daemon.set_option(name, json.dumps(value))
         self.optionsChanged.emit()
+
+    @Slot(str)
+    def setLayout(self, layout: str) -> None:
+        """Choose the keyboard's layout; this window uses it when opened again."""
+        self.setOption("layout", layout)
+        self._daemon.restart()
 
     def shutdown(self) -> None:
         self.windowClosed()
@@ -645,6 +658,7 @@ class Editor(QObject):
     screen = Property(QObject, lambda self: self._screen, constant=True)
     gkeys = Property(QObject, lambda self: self._gkeys, constant=True)
     rules = Property(QObject, lambda self: self._rules, constant=True)
+    schedule = Property(QObject, lambda self: self._schedule, constant=True)
     login = Property(QObject, lambda self: self._login, constant=True)
     setup = Property(QObject, lambda self: self._setup, constant=True)
     tray = Property(QObject, lambda self: self._tray, constant=True)
@@ -657,6 +671,8 @@ class Editor(QObject):
         constant=True)
     recentColors = Property("QStringList", lambda self: [f"#{c}" for c in self._recent],
                             notify=recentColorsChanged)
+    # What the keys on screen were made for.
+    shownLayout = Property(str, lambda self: LAYOUT, constant=True)
     maxLayers = Property(int, lambda self: MAX_LAYERS, constant=True)
     typingEffects = Property("QVariantList", lambda self: [
         {"id": i, "label": label} for i, label in TYPING], constant=True)

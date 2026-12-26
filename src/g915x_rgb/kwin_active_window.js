@@ -1,6 +1,6 @@
 // KWin script — pushes active-window changes to the g915x-rgb daemon.
 //
-// Loaded by g915x_rgb.auto_switch.KWinSource via the KWin scripting DBus
+// Loaded by g915x_rgb.window_sources.KWinSource via the KWin scripting DBus
 // interface. KWin runs this in its built-in JS engine; we just want it
 // to call our DBus method whenever the focused window or its title changes
 // so the daemon can match rules and switch profiles.

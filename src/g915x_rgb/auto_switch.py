@@ -1,13 +1,6 @@
-"""Per-window profile auto-switching.
+"""Rules that choose a profile and G keys for the active window, the first match first.
 
-Provides:
-
-* :class:`AutoSwitchRules` — file-backed list of (matcher → profile and G keys) rules,
-  evaluated top-to-bottom for each active-window event.
-* :class:`KWinSource` — installs a small KWin JS script that reports
-  active-window changes to the daemon over D-Bus.
-
-Only KWin (KDE Plasma 5/6) is supported; elsewhere the rules do nothing.
+:mod:`g915x_rgb.window_sources` finds out which window that is.
 """
 
 from __future__ import annotations
@@ -17,7 +10,6 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from .config import CONFIG_DIR, write_json
 from .gkey_actions import DEFAULT_SET
@@ -177,83 +169,3 @@ class AutoSwitchRules:
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             logger.warning("could not load auto-switch rules from %s: %s", RULES_PATH, e)
             return cls()
-
-
-# =====================================================================
-# Active window source
-# =====================================================================
-
-class KWinSource:
-    """Installs a KWin script that pushes active-window changes via DBus.
-
-    The KWin script calls ``org.g915xrgb.Controller.OnActiveWindowChanged``
-    whenever the active window or its title changes.
-    """
-
-    def __init__(self, script_path: Path) -> None:
-        self._script_path = script_path
-        self._script_id: int | None = None
-
-    def start(self) -> bool:
-        if not self._script_path.exists():
-            logger.warning("KWin script missing: %s", self._script_path)
-            return False
-
-        try:
-            import dbus
-        except ImportError:
-            logger.warning("dbus-python not available; auto-switch disabled")
-            return False
-
-        try:
-            bus = dbus.SessionBus()
-            scripting = bus.get_object("org.kde.KWin", "/Scripting")
-            iface = dbus.Interface(scripting, "org.kde.kwin.Scripting")
-            iface.unloadScript(str(self._script_path))  # left over from a crash
-            self._script_id = int(iface.loadScript(str(self._script_path)))
-            iface.start()
-            logger.info("KWin auto-switch script loaded (id=%s)", self._script_id)
-            return True
-        except dbus.DBusException as e:
-            logger.warning("KWin scripting unavailable: %s", e)
-            return False
-
-    def stop(self) -> None:
-        if self._script_id is None:
-            return
-        try:
-            import dbus
-            bus = dbus.SessionBus()
-            scripting = bus.get_object("org.kde.KWin", "/Scripting")
-            iface = dbus.Interface(scripting, "org.kde.kwin.Scripting")
-            try:
-                iface.unloadScript(str(self._script_path))
-            except Exception:
-                pass
-        except Exception:
-            pass
-        self._script_id = None
-
-
-def detect_compositor() -> str:
-    """Return a short identifier for the running compositor."""
-    import os
-    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
-    if "kde" in desktop:
-        return "kwin"
-    if "hyprland" in desktop:
-        return "hyprland"
-    if "sway" in desktop:
-        return "sway"
-    if "gnome" in desktop:
-        return "gnome"
-    return "unknown"
-
-
-def find_kwin_script() -> Path | None:
-    """The KWin script that ships inside this Python package."""
-    candidates = [Path(__file__).resolve().parent / "kwin_active_window.js"]
-    for p in candidates:
-        if p.exists():
-            return p
-    return None
