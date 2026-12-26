@@ -1,6 +1,6 @@
 pkgbase = g915x-rgb-git
 	pkgdesc = Lighting control for the Logitech G915 X keyboard
-	pkgver = r78.adac866
+	pkgver = r90.6b9270a
 	pkgrel = 1
 	url = https://github.com/joshman1019/g915x-rgb
 	install = g915x-rgb.install
