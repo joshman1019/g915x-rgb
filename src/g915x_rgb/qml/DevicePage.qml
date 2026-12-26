@@ -88,6 +88,14 @@ ColumnLayout {
             }
         }
         Setting {
+            label: qsTr("Show an icon in the system tray, and keep running when the window closes")
+            QQC2.Switch {
+                Accessible.name: parent.label
+                checked: root.editor.tray.enabled
+                onToggled: root.editor.tray.setEnabled(checked)
+            }
+        }
+        Setting {
             label: qsTr("When the screen locks")
             QQC2.ComboBox {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 14

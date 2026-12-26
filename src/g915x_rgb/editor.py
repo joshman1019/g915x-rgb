@@ -22,6 +22,7 @@ from .rules_editor import RulesEditor
 from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
 from .setup import Setup
 from .transitions import get_transition_choices
+from .tray import TraySetting
 
 GROUP_LABELS = {
     "keys": "Main keys", "fkeys": "F keys", "modifiers": "Modifiers", "arrows": "Arrows",
@@ -72,7 +73,8 @@ class Editor(QObject):
         # The service may have made the default profile before the first run.
         first_run = not is_setup_done() and {p.name for p in self._profiles} <= {"Default"}
         self._setup = Setup(first_run, self)
-        for part in (self._gkeys, self._rules, self._login, self._setup):
+        self._tray = TraySetting(self)
+        for part in (self._gkeys, self._rules, self._login, self._setup, self._tray):
             part.message.connect(self.message)
         self._login.query()
 
@@ -157,6 +159,26 @@ class Editor(QObject):
             self._daemon.apply(self._p.name)
         self._refresh()
         return ok
+
+    @Slot()
+    def discardAll(self) -> None:
+        """Take back every unsaved change, and drop profiles that were never saved."""
+        selected = self._p
+        kept = [p for p in self._profiles if self._history.saved_name(p)]
+        if not kept:                    # there is always one profile
+            return
+        for p in kept:
+            self._history.revert(p)
+        self._profiles = kept
+        self._index = kept.index(selected) if selected in kept else 0
+        self._show_selected()
+
+    @Slot()
+    def windowClosed(self) -> None:
+        """Stop drawing and previewing while only the tray icon is left."""
+        self._push.stop()
+        self._screen.stop()
+        self._daemon.stop_preview()
 
     def _send_preview(self) -> None:
         self._daemon.preview(json.dumps(self._p.to_dict()))
@@ -442,9 +464,7 @@ class Editor(QObject):
         self.optionsChanged.emit()
 
     def shutdown(self) -> None:
-        self._push.stop()
-        self._screen.stop()
-        self._daemon.stop_preview()
+        self.windowClosed()
 
     # ---------- properties ----------
     def _get_profiles(self):
@@ -482,6 +502,7 @@ class Editor(QObject):
     rules = Property(QObject, lambda self: self._rules, constant=True)
     login = Property(QObject, lambda self: self._login, constant=True)
     setup = Property(QObject, lambda self: self._setup, constant=True)
+    tray = Property(QObject, lambda self: self._tray, constant=True)
     effects = Property("QVariantList", lambda self: [
         {"id": n, "label": n.capitalize(), "detail": d.split("—")[-1].strip()}
         for n, d in get_animation_choices()], constant=True)

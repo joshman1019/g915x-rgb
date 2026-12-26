@@ -19,6 +19,8 @@ Kirigami.ApplicationWindow {
         { page: 5, text: qsTr("Device"), icon: "configure" }
     ]
     property bool closing: false
+    // Closing ends the app, even with a tray icon.
+    property bool quitting: false
 
     title: editor.profile.name
     width: Kirigami.Units.gridUnit * 64
@@ -31,7 +33,13 @@ Kirigami.ApplicationWindow {
         if (editor.anyDirty && !closing) {
             event.accepted = false;
             closeDialog.open();
+            return;
         }
+        // With a tray icon the window is only hidden, and may be shown again.
+        closing = false;
+        editor.windowClosed();
+        if (quitting)
+            Qt.quit();
     }
 
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
@@ -275,7 +283,8 @@ Kirigami.ApplicationWindow {
         subtitle: qsTr("Save your changes before closing?")
         standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
         onAccepted: if (window.editor.saveAll()) { window.closing = true; window.close(); }
-        onDiscarded: { window.closing = true; window.close(); }
+        onRejected: window.quitting = false
+        onDiscarded: { window.editor.discardAll(); window.closing = true; closeDialog.close(); window.close(); }
     }
 
     SetupDialog {
