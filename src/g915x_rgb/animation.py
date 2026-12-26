@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from .keyboard_layout import G915X_KEYS
+from .metrics import CpuLoad, Metric, cpu_temperature, memory_use
 
 # --- Types ---
 
@@ -40,6 +41,7 @@ class AnimationConfig:
     secondary: RGB = (0xFF, 0x40, 0x80)
     speed: float = 1.0          # >1 = faster phase, <1 = slower
     intensity: float = 1.0      # output brightness multiplier (0..2)
+    keys: frozenset[int] | None = None  # the keys it is shown on; None for all
 
 
 AnimationFactory = Callable[[AnimationConfig], FrameStream]
@@ -59,6 +61,10 @@ def register(name: str, description: str):
 
 def get_animation_choices() -> list[tuple[str, str]]:
     return [(name, desc) for name, (desc, _) in ANIMATIONS.items()]
+
+
+# Effects that show the state of the computer, and so make no sense at login.
+LIVE_EFFECTS = ("cpu", "memory", "temperature")
 
 
 # --- Constants & helpers ---
@@ -86,12 +92,6 @@ def _dim(c: RGB, f: float) -> RGB:
         min(255, max(0, int(c[1] * f))),
         min(255, max(0, int(c[2] * f))),
     )
-
-
-def _scale_frame(frame: Frame, intensity: float) -> Frame:
-    if intensity == 1.0:
-        return frame
-    return {a: _dim(c, intensity) for a, c in frame.items()}
 
 
 # Pre-computed spatial info — built once at import.
@@ -595,6 +595,36 @@ def rainbow(cfg: AnimationConfig) -> FrameStream:
 
 
 # =====================================================================
+# Live data — a bar across the keys, from the primary to the secondary color
+# =====================================================================
+
+def _meter(cfg: AnimationConfig, metric: Metric) -> FrameStream:
+    while True:
+        xs = {a: x for a, x in _KX.items() if cfg.keys is None or a in cfg.keys}
+        left = min(xs.values(), default=0.0)
+        span = max(xs.values(), default=0.0) - left
+        reach = metric() * (span + 1)
+        yield {a: _dim(_lerp(cfg.primary, cfg.secondary, (x - left) / (span or 1)),
+                       max(0.0, min(1.0, reach - (x - left))))
+               for a, x in xs.items()}, DT
+
+
+@register("cpu", "CPU load — a bar that follows how busy the processor is")
+def cpu(cfg: AnimationConfig) -> FrameStream:
+    return _meter(cfg, Metric(CpuLoad()))
+
+
+@register("memory", "Memory use — a bar that follows how much memory is in use")
+def memory(cfg: AnimationConfig) -> FrameStream:
+    return _meter(cfg, Metric(memory_use))
+
+
+@register("temperature", "CPU temperature — a bar from 30 to 95 °C")
+def temperature(cfg: AnimationConfig) -> FrameStream:
+    return _meter(cfg, Metric(cpu_temperature))
+
+
+# =====================================================================
 # Playback
 # =====================================================================
 
@@ -628,4 +658,4 @@ class AnimationSource:
         t = (now - self._at) / DT
         k = self.cfg.intensity
         a, b = self._a, self._b
-        return {key: _dim(_lerp(c, b[key], t), k) for key, c in a.items()}
+        return {key: _dim(_lerp(c, b.get(key, OFF), t), k) for key, c in a.items()}

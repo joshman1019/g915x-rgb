@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from collections.abc import Container
 from pathlib import Path
@@ -19,6 +20,8 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "battery_gkeys": False,
     "lights_on": True,
     "brightness": 100,          # percent, on top of what the profile says
+    "caps_lock_color": "",      # shown while it is on; "" = the profile's color
+    "num_lock_color": "",
 }
 OPTION_CHOICES: dict[str, Container] = {
     "lock_action": ("off", "keep", "profile"),
@@ -79,6 +82,8 @@ def set_portal_token(token: str) -> None:
 
 
 def _valid_option(name: str, value: Any) -> bool:
+    if name.endswith("_color") and value and not re.fullmatch("[0-9a-fA-F]{6}", str(value)):
+        return False
     return (type(value) is type(DEFAULT_OPTIONS[name])
             and value in OPTION_CHOICES.get(name, (value,)))
 

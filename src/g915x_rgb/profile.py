@@ -10,6 +10,7 @@ A v2 profile carries:
 * a startup-animation config that plays once after each login
 * an optional ambient-animation config that loops continuously while the
   profile is active
+* optional layers: more effects drawn over that, on some or all keys
 * an optional reactive-overlay config (typing effects)
 """
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,25 @@ class AnimationProfile:
 
 
 @dataclass
+class LayerProfile:
+    """An effect drawn over the background, on some keys or all of them."""
+
+    effect: AnimationProfile = field(default_factory=AnimationProfile)
+    keys: frozenset[int] | None = None      # None for every key
+    add: bool = False                       # add light to what is below, or cover it
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.effect.to_dict(), "add": self.add,
+                "keys": None if self.keys is None else sorted(self.keys)}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "LayerProfile":
+        keys = data.get("keys")
+        return cls(effect=AnimationProfile.from_dict(data), add=bool(data.get("add", False)),
+                   keys=None if keys is None else frozenset(int(a) for a in keys))
+
+
+@dataclass
 class ReactiveProfile:
     """Reactive typing overlay configuration."""
 
@@ -96,6 +116,7 @@ class Profile:
     key_colors: dict[int, RGB] = field(default_factory=dict)
     startup: AnimationProfile = field(default_factory=AnimationProfile)
     ambient: AnimationProfile = field(default_factory=AnimationProfile)
+    layers: list[LayerProfile] = field(default_factory=list)    # from the bottom up
     reactive: ReactiveProfile = field(default_factory=ReactiveProfile)
     _saved_path: Path | None = field(default=None, repr=False)
 
@@ -121,6 +142,7 @@ class Profile:
             "version": SCHEMA_VERSION,
             "startup": self.startup.to_dict(),
             "ambient": self.ambient.to_dict(),
+            "layers": [layer.to_dict() for layer in self.layers],
             "reactive": self.reactive.to_dict(),
             "groups": {
                 g: _rgb_to_hex(c) for g, c in self.group_colors.items()
@@ -145,6 +167,7 @@ class Profile:
             p.startup = AnimationProfile.from_dict(data["startup"])
         if "ambient" in data:
             p.ambient = AnimationProfile.from_dict(data["ambient"])
+        p.layers = [LayerProfile.from_dict(layer) for layer in data.get("layers", [])]
         if "reactive" in data:
             p.reactive = ReactiveProfile.from_dict(data["reactive"])
         for group, color_hex in data.get("groups", {}).items():
@@ -284,15 +307,8 @@ def create_default_profile() -> Profile:
 
 
 def duplicate_profile(p: Profile, new_name: str) -> Profile:
-    """Return a deep-ish copy of ``p`` under a new name (unsaved)."""
-    return Profile(
-        name=new_name,
-        group_colors=dict(p.group_colors),
-        key_colors=dict(p.key_colors),
-        startup=replace(p.startup),
-        ambient=replace(p.ambient),
-        reactive=replace(p.reactive),
-    )
+    """Return a copy of ``p`` under a new name (unsaved)."""
+    return Profile.from_dict({**p.to_dict(), "name": new_name})
 
 
 # =====================================================================

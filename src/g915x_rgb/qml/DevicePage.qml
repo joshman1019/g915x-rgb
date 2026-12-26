@@ -23,6 +23,25 @@ ColumnLayout {
         QQC2.Label { Layout.fillWidth: true; text: setting.label; wrapMode: Text.Wrap }
     }
 
+    // A switch for a color that is empty when off.
+    component LockColor: Setting {
+        id: lock
+        property string option
+        property string initial
+        readonly property string value: root.editor.options[option]
+        ColorButton {
+            visible: lock.value !== ""
+            description: lock.label
+            value: "#" + (lock.value || lock.initial)
+            onPicked: color => root.editor.setOption(lock.option, color.slice(1))
+        }
+        QQC2.Switch {
+            Accessible.name: lock.label
+            checked: lock.value !== ""
+            onToggled: root.editor.setOption(lock.option, checked ? lock.initial : "")
+        }
+    }
+
     Panel {
         title: qsTr("Keyboard")
         actions: QQC2.Button { text: qsTr("Set up…"); icon.name: "configure"; onClicked: root.editor.setup.open() }
@@ -79,22 +98,8 @@ ColumnLayout {
                 text: qsTr("%1%").arg(root.editor.options.brightness)
             }
         }
-        Setting {
-            label: qsTr("Start lighting at login")
-            QQC2.Switch {
-                Accessible.name: parent.label
-                checked: root.editor.login.enabled
-                onToggled: root.editor.login.setEnabled(checked)
-            }
-        }
-        Setting {
-            label: qsTr("Show an icon in the system tray, and keep running when the window closes")
-            QQC2.Switch {
-                Accessible.name: parent.label
-                checked: root.editor.tray.enabled
-                onToggled: root.editor.tray.setEnabled(checked)
-            }
-        }
+        LockColor { label: qsTr("Light up Caps Lock while it is on"); option: "caps_lock_color"; initial: "ff3030" }
+        LockColor { label: qsTr("Light up Num Lock while it is on"); option: "num_lock_color"; initial: "30ff60" }
         Setting {
             label: qsTr("When the screen locks")
             QQC2.ComboBox {
@@ -126,6 +131,25 @@ ColumnLayout {
                 model: root.minutes.map(m => m === 0 ? qsTr("Never") : m === 1 ? qsTr("After 1 minute") : qsTr("After %1 minutes").arg(m))
                 currentIndex: root.minutes.indexOf(root.editor.options.idle_minutes)
                 onActivated: index => root.editor.setOption("idle_minutes", root.minutes[index])
+            }
+        }
+    }
+    Panel {
+        title: qsTr("Starting and closing")
+        Setting {
+            label: qsTr("Start lighting at login")
+            QQC2.Switch {
+                Accessible.name: parent.label
+                checked: root.editor.login.enabled
+                onToggled: root.editor.login.setEnabled(checked)
+            }
+        }
+        Setting {
+            label: qsTr("Show an icon in the system tray, and keep running when the window closes")
+            QQC2.Switch {
+                Accessible.name: parent.label
+                checked: root.editor.tray.enabled
+                onToggled: root.editor.tray.setEnabled(checked)
             }
         }
     }

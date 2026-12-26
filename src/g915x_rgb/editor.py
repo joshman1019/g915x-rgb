@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from .animation import _lerp, get_animation_choices
+from .animation import LIVE_EFFECTS, _lerp, get_animation_choices
 from .config import get_last_profile, get_options, is_setup_done
 from .daemon_proxy import DaemonProxy
 from .gkeys_editor import GKeysEditor
@@ -15,8 +15,8 @@ from .history import History
 from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, neighbor
 from .login_service import LoginService
 from .profile import (
-    Profile, create_default_profile, duplicate_profile, free_name, load_all_profiles_with_errors,
-    save_order, _parse_hex,
+    AnimationProfile, LayerProfile, Profile, create_default_profile, duplicate_profile, free_name,
+    load_all_profiles_with_errors, save_order, _parse_hex,
 )
 from .rules_editor import RulesEditor
 from .screen_keyboard import BLACK, KeyModel, ScreenKeyboard, css_color
@@ -31,6 +31,8 @@ GROUP_LABELS = {
 }
 TYPING = [("", "Off"), ("glow", "Glow"), ("ripple", "Ripple"),
           ("starburst", "Starburst"), ("heat", "Heat")]
+
+MAX_LAYERS = 4      # each one lowers the keyboard's frame rate
 
 
 class Editor(QObject):
@@ -407,10 +409,56 @@ class Editor(QObject):
             self._edited()
 
     # ---------- effects ----------
+    def _slots(self) -> dict:
+        p = self._p
+        return {"ambient": p.ambient, "startup": p.startup, "reactive": p.reactive,
+                **{f"layer{i}": layer.effect for i, layer in enumerate(p.layers)}}
+
+    @Slot()
+    def addLayer(self) -> None:
+        """Add an effect over the others; it adds light, so what is below still shows."""
+        if len(self._p.layers) < MAX_LAYERS:
+            self._begin("layers")
+            self._p.layers.append(LayerProfile(AnimationProfile(name="comet"), add=True))
+            self._edited()
+
+    @Slot(int)
+    def removeLayer(self, index: int) -> None:
+        if 0 <= index < len(self._p.layers):
+            self._begin("layers")
+            del self._p.layers[index]
+            self._edited()
+
+    @Slot(int, bool)
+    def setLayerAdds(self, index: int, add: bool) -> None:
+        """Whether a layer adds light to what is below, or covers it."""
+        if self._p.layers[index].add != add:
+            self._begin("layers")
+            self._p.layers[index].add = add
+            self._edited()
+
+    @Slot(int, str)
+    def setLayerArea(self, index: int, area: str) -> None:
+        """Show a layer on "all" keys, on a key group or on the "selected" keys."""
+        if area == "selected":
+            keys = frozenset(self._keys.selection)
+        else:
+            keys = None if area == "all" else frozenset(k.address for k in KEY_GROUPS[area])
+        if keys != self._p.layers[index].keys and (keys is None or keys):
+            self._begin("layers")
+            self._p.layers[index].keys = keys
+            self._edited()
+
+    @Slot(str, str, result=str)
+    def effectLook(self, slot: str, effect: str) -> str:
+        """What a picture of an effect should show, in the colors of a slot."""
+        colors = self._slots().get(slot, self._p.ambient)
+        return json.dumps(Profile(name="", ambient=AnimationProfile(
+            name=effect, primary=colors.primary, secondary=colors.secondary)).to_dict())
+
     @Slot(str, str, "QVariant")
     def setEffect(self, slot: str, field: str, value) -> None:
-        target = {"ambient": self._p.ambient, "startup": self._p.startup,
-                  "reactive": self._p.reactive}.get(slot)
+        target = self._slots().get(slot)
         if target is None or not hasattr(target, field):
             return
         if field in ("primary", "secondary", "color"):
@@ -470,17 +518,23 @@ class Editor(QObject):
     def _get_profiles(self):
         out = []
         for p in self._profiles:
-            colors = p.get_all_key_colors()
-            strip = [css_color(colors[a]) for a in ALL_ADDRESSES[::12]]
-            out.append({"name": p.name, "strip": strip, "dirty": self._history.is_dirty(p)})
+            out.append({"name": p.name, "look": json.dumps(p.to_dict()),
+                        "dirty": self._history.is_dirty(p)})
         return out
 
     def _get_profile(self):
         def anim(a):
             return {"name": a.name, "primary": css_color(a.primary), "secondary": css_color(a.secondary),
                     "speed": a.speed, "intensity": a.intensity}
+        def area(keys):
+            if keys is None:
+                return "all"
+            return next((g for g, members in KEY_GROUPS.items()
+                         if keys == {k.address for k in members}), "chosen")
         p = self._p
         return {
+            "layers": [{**anim(x.effect), "add": x.add, "area": area(x.keys),
+                        "count": len(x.keys or ())} for x in p.layers],
             "name": p.name, "index": self._index, "dirty": self._history.is_dirty(p),
             "canUndo": self._history.can_undo(p), "canRedo": self._history.can_redo(p),
             "ambient": anim(p.ambient), "startup": anim(p.startup),
@@ -504,8 +558,10 @@ class Editor(QObject):
     setup = Property(QObject, lambda self: self._setup, constant=True)
     tray = Property(QObject, lambda self: self._tray, constant=True)
     effects = Property("QVariantList", lambda self: [
-        {"id": n, "label": n.capitalize(), "detail": d.split("—")[-1].strip()}
+        {"id": n, "label": d.split(" — ")[0] if n in LIVE_EFFECTS else n.capitalize(),
+         "detail": d.split("—")[-1].strip(), "live": n in LIVE_EFFECTS}
         for n, d in get_animation_choices()], constant=True)
+    maxLayers = Property(int, lambda self: MAX_LAYERS, constant=True)
     typingEffects = Property("QVariantList", lambda self: [
         {"id": i, "label": label} for i, label in TYPING], constant=True)
     transitions = Property("QVariantList", lambda self: [

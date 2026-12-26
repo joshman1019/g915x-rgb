@@ -9,6 +9,7 @@ from g915x_rgb.animation import (
     AnimationConfig,
     DT,
     AnimationSource,
+    LIVE_EFFECTS,
 )
 from g915x_rgb.keyboard_layout import ALL_ADDRESSES, KEY_BY_ADDRESS
 
@@ -56,7 +57,8 @@ def test_every_animation_yields_complete_valid_frames(name):
     for frame in frames:
         assert set(frame) == set(ALL_ADDRESSES)
         assert all(0 <= v <= 255 and isinstance(v, int) for c in frame.values() for v in c)
-    assert any(f != frames[0] for f in frames)
+    if name not in LIVE_EFFECTS:        # those move with the computer
+        assert any(f != frames[0] for f in frames)
 
 
 def test_wave_trail_follows_its_head():

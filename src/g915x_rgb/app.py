@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import QApplication
 
@@ -18,12 +18,14 @@ from . import APP_ID
 from .editor import Editor
 from .instance import Instance
 from .logging_setup import configure as configure_logging
+from .thumbnail import Thumbnail
 from .tray import Tray
 
 
 def load_interface(editor: Editor, on_warnings: Callable[[list], None] | None = None,
                    ) -> QQmlApplicationEngine:
     """Open the main window; on_warnings receives problems in the interface files."""
+    qmlRegisterType(Thumbnail, "G915X", 1, 0, "Thumbnail")
     engine = QQmlApplicationEngine()
     if on_warnings is not None:
         engine.warnings.connect(on_warnings)

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import G915X
 
 Kirigami.ApplicationWindow {
     id: window
@@ -89,6 +90,7 @@ Kirigami.ApplicationWindow {
                         Layout.fillHeight: true
                         ListView {
                             id: profileList
+                            clip: true
                             // The row being dragged, and where it would be dropped.
                             property int from: -1
                             property int to: -1
@@ -152,17 +154,11 @@ Kirigami.ApplicationWindow {
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                     }
-                                    Row {
+                                    Thumbnail {
                                         Layout.fillWidth: true
-                                        Repeater {
-                                            model: row.modelData.strip
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                width: (row.width - row.leftPadding - row.rightPadding) / row.modelData.strip.length
-                                                height: 4
-                                                color: modelData
-                                            }
-                                        }
+                                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2
+                                        look: row.modelData.look
+                                        playing: row.hovered
                                     }
                                 }
                             }

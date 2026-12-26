@@ -286,3 +286,17 @@ def test_a_picked_window_shows_its_title(interface, editor):
     QTest.qWait(50)
     assert not evaluate(page, "pickedTitle.visible")
     assert warnings == []
+
+
+def test_a_layer_is_added_edited_and_removed(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("effects"))
+    page = evaluate(window, "scroll.contentChildren[0].item")
+    window.findChild(QObject, "addLayer").clicked.emit()
+    QTest.qWait(50)
+    assert evaluate(page, "slot") == "layer0"
+    assert window.findChild(QObject, "layerArea").property("displayText") == "All keys"
+    window.findChild(QObject, "removeLayer").clicked.emit()
+    QTest.qWait(50)
+    assert evaluate(page, "slot") == "ambient" and editor.profile["layers"] == []
+    assert warnings == []

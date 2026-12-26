@@ -23,7 +23,7 @@ import dbus.service
 from gi.repository import GLib
 
 from . import APP_ID
-from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig
+from .animation import ANIMATIONS, STARTUP_SECONDS
 from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
 from .config import (
@@ -43,6 +43,8 @@ from .gkey_actions import (
 from .idle import IdleWatcher
 from .keyboard_layout import ALL_ADDRESSES, KEY_GROUPS
 from .launch import launch
+from .layers import effect_config
+from .lock_keys import LockKeys
 from .logging_setup import configure as configure_logging
 from .login import first_since_login
 from .macros import plan_keys, plan_text
@@ -63,6 +65,7 @@ OBJECT_PATH = "/org/g915xrgb/Controller"
 POLL_SECONDS = 2
 SETTLE_SECONDS = 2
 BATTERY_SECONDS = 60
+LOCK_KEYS_MS = 200
 LOW_BATTERY = 15
 IDLE_BRIGHTNESS = 0.15
 BRIGHTNESS_STEP = 10
@@ -72,11 +75,6 @@ BLACK_FRAME = dict.fromkeys(ALL_ADDRESSES, (0, 0, 0))
 GKEYS = [k.address for k in KEY_GROUPS["gkeys"]]
 
 logger = logging.getLogger("g915x.daemon")
-
-
-def _animation_config(p: AnimationProfile) -> AnimationConfig:
-    return AnimationConfig(primary=p.primary, secondary=p.secondary,
-                           speed=p.speed, intensity=p.intensity)
 
 
 @dataclass
@@ -104,6 +102,8 @@ class Controller:
         self._renderer.set_filter(self._post_process)
         self.options = get_options()
         self.status = Status(options=self.options)
+        self._lock_keys = LockKeys()
+        self._lock_keys.set_colors(self.options)
         self.rules = AutoSwitchRules.load()
         self.on_status = lambda status: None
         self.on_switched = lambda name, reason: None
@@ -225,7 +225,7 @@ class Controller:
         self._generation += 1       # a transition ending now must not replace the effect
         generation = self._generation
         self._renderer.play_one_shot(
-            effect.name, _animation_config(effect), duration=STARTUP_SECONDS,
+            effect.name, effect_config(effect), duration=STARTUP_SECONDS,
             on_done=lambda: self._defer(self._start_ambient, generation))
         return True
 
@@ -233,7 +233,7 @@ class Controller:
         """Start the shown profile's background effect, unless something newer is shown."""
         ambient = self._shown.ambient
         if generation == self._generation and ambient.name in ANIMATIONS:
-            self._renderer.start_ambient(ambient.name, _animation_config(ambient))
+            self._renderer.start_ambient(ambient.name, effect_config(ambient))
         return False
 
     def _show(self, profile: Profile, *, transition: str = "") -> None:
@@ -255,13 +255,15 @@ class Controller:
                 on_complete=lambda: self._defer(self._start_ambient, generation))
             self._renderer.stop_ambient()
             self._renderer.set_base(frame)
+            self._renderer.set_layers(profile.layers)
         else:
             self._renderer.set_base(frame)
+            self._renderer.set_layers(profile.layers)
             same = (previous is not None and ambient is not None
                     and previous.ambient.name == ambient.name
                     and self._renderer.ambient_name() == ambient.name)
             if same:
-                self._renderer.update_ambient_config(**asdict(_animation_config(ambient)))
+                self._renderer.update_ambient_config(**asdict(effect_config(ambient)))
             else:
                 self._renderer.stop_ambient()
                 self._start_ambient(generation)
@@ -328,6 +330,11 @@ class Controller:
         self.status.battery_charging = False
         self.emit_status()
 
+    def poll_lock_keys(self) -> bool:
+        if self._kb.is_connected:
+            self._lock_keys.poll()
+        return True
+
     def poll_battery(self) -> bool:
         if self._kb.is_connected:
             try:
@@ -347,6 +354,8 @@ class Controller:
         if self._dark or not self.options["lights_on"]:
             return BLACK_FRAME
         low = 0 <= self.status.battery_percent <= LOW_BATTERY
+        if lit := self._lock_keys.lit:
+            frame = {**frame, **lit}
         if self.options["battery_gkeys"] and low and not self.status.battery_charging:
             frame = {**frame, **dict.fromkeys(GKEYS, (255, 0, 0))}
         level = self.options["brightness"] / 100 * (IDLE_BRIGHTNESS if self._idle else 1)
@@ -382,6 +391,7 @@ class Controller:
         if not set_option(name, value):
             return False
         self.options = self.status.options = get_options()
+        self._lock_keys.set_colors(self.options)
         if name == "idle_minutes":
             self.start_idle_watch()
         self.emit_status()
@@ -738,6 +748,7 @@ def run(controller: Controller | None = None) -> int:
     controller.boot()
     GLib.timeout_add_seconds(POLL_SECONDS, controller.poll_device)
     GLib.timeout_add_seconds(BATTERY_SECONDS, controller.poll_battery)
+    GLib.timeout_add(LOCK_KEYS_MS, controller.poll_lock_keys)
     try:
         loop.run()
     finally:

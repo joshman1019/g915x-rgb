@@ -77,7 +77,8 @@ class History:
     def _replace(self, p: Profile, data: dict) -> None:
         old = Profile.from_dict(data)
         p.name, p.group_colors, p.key_colors = old.name, old.group_colors, old.key_colors
-        p.startup, p.ambient, p.reactive = old.startup, old.ambient, old.reactive
+        p.startup, p.ambient, p.layers = old.startup, old.ambient, old.layers
+        p.reactive = old.reactive
         self._last_edit = ("", 0.0)
 
     def forget(self, p: Profile) -> None:
