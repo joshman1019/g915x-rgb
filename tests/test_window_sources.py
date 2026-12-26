@@ -43,6 +43,13 @@ def run_until(seen, count):
     GLib.source_remove(timer)
 
 
+def read_requests(client):
+    """Wait for both of the app's requests, as Sway would before it hangs up."""
+    received = b""
+    while not received.endswith(b'["window"]'):
+        received += client.recv(1000)
+
+
 def sway(kind, content):
     payload = json.dumps(content).encode()
     return ws.SwaySource.HEADER.pack(ws.SwaySource.MAGIC, len(payload), kind) + payload
@@ -77,7 +84,7 @@ def test_sway(tmp_path, monkeypatch, seen):
     window = ws.SwaySource.WINDOW_EVENT
 
     def serve(client):
-        client.recv(1000)
+        read_requests(client)
         client.sendall(sway(4, {"nodes": [{"focused": False, "nodes": [
             {"focused": True, "pid": 7, "app_id": "foot", "name": "fish"}]}]}))
         client.sendall(sway(2, {"success": True}))
@@ -106,7 +113,7 @@ def test_a_desktop_that_closes_or_is_missing_does_no_harm(tmp_path, monkeypatch,
     assert ws.window_source(print) is None
 
     def serve(client):
-        client.recv(1000)
+        read_requests(client)
         client.sendall(sway(4, {}) + sway(2, {}))
     Desktop(tmp_path / "sway-ipc.1.sock", serve)
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "sway")
