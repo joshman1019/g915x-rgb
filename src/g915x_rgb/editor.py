@@ -416,10 +416,15 @@ class Editor(QObject):
     def _on_status(self, status: dict) -> None:
         self._status = status
         self.statusChanged.emit()
+        # Other programs and G keys change options too.
+        options = {k: v for k, v in status.get("options", {}).items() if k in self._options}
+        if {**self._options, **options} != self._options:
+            self._options.update(options)
+            self.optionsChanged.emit()
 
     def _on_switched(self, name: str, reason: str) -> None:
         # Follow automatic switches, but never away from unsaved work.
-        if (reason.startswith("window:") or reason == "gkey") and not self._history.is_dirty(self._p):
+        if (reason.startswith("window:") or reason in ("gkey", "command")) and not self._history.is_dirty(self._p):
             for i, p in enumerate(self._profiles):
                 if p.name == name and i != self._index:
                     self._index = i

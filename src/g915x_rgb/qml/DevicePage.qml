@@ -54,6 +54,31 @@ ColumnLayout {
     }
     Panel {
         title: qsTr("Lighting")
+        actions: QQC2.Switch {
+            text: qsTr("On")
+            checked: root.editor.options.lights_on
+            onToggled: root.editor.setOption("lights_on", checked)
+        }
+        Setting {
+            label: qsTr("Brightness of every profile")
+            enabled: root.editor.options.lights_on
+            QQC2.Slider {
+                id: brightness
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 11
+                Accessible.name: parent.label
+                from: 5
+                to: 100
+                stepSize: 5
+                // The service reports each change back; ignore that while dragging.
+                Binding on value { when: !brightness.pressed; value: root.editor.options.brightness; restoreMode: Binding.RestoreNone }
+                onMoved: root.editor.setOption("brightness", value)
+            }
+            QQC2.Label {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 2.5
+                horizontalAlignment: Text.AlignRight
+                text: qsTr("%1%").arg(root.editor.options.brightness)
+            }
+        }
         Setting {
             label: qsTr("Start lighting at login")
             QQC2.Switch {

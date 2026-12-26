@@ -15,7 +15,7 @@ import logging
 import os
 import signal
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import dbus
 import dbus.mainloop.glib
@@ -26,7 +26,13 @@ from . import APP_ID
 from .animation import ANIMATIONS, STARTUP_SECONDS, AnimationConfig
 from .auto_switch import AutoSwitchRules, KWinSource, detect_compositor, find_kwin_script
 from .backend import G915XBackend, KeyboardNotFoundError, device_present
-from .config import get_last_profile, get_options, set_last_profile, set_option
+from .config import (
+    OPTION_CHOICES,
+    get_last_profile,
+    get_options,
+    set_last_profile,
+    set_option,
+)
 from .gkey_actions import (
     DEFAULT_SET,
     NO_SET,
@@ -58,6 +64,7 @@ SETTLE_SECONDS = 2
 BATTERY_SECONDS = 60
 LOW_BATTERY = 15
 IDLE_BRIGHTNESS = 0.15
+BRIGHTNESS_STEP = 10
 TRANSITION_SECONDS = 0.6
 
 BLACK_FRAME = dict.fromkeys(ALL_ADDRESSES, (0, 0, 0))
@@ -82,6 +89,7 @@ class Status:
     idle_available: bool = True
     auto_switch: bool = False
     macro_access: str = ""          # permission to type macros; see virtual_keyboard
+    options: dict = field(default_factory=dict)
 
 
 class Controller:
@@ -93,8 +101,8 @@ class Controller:
         self._keyboard = keyboard               # VirtualKeyboard, made when first needed
         self._renderer = Renderer(self._kb)
         self._renderer.set_filter(self._post_process)
-        self.status = Status()
         self.options = get_options()
+        self.status = Status(options=self.options)
         self.rules = AutoSwitchRules.load()
         self.on_status = lambda status: None
         self.on_switched = lambda name, reason: None
@@ -173,6 +181,15 @@ class Controller:
         self.on_switched(profile.name, reason)
         self.emit_status()
         return True
+
+    def step_profile(self, step: int, reason: str = "command") -> bool:
+        """Switch to a profile further along the list, going round at its ends."""
+        if not self._profiles:
+            return False
+        names = [p.name for p in self._profiles]
+        current = names.index(self._current.name) if (
+            self._current is not None and self._current.name in names) else 0
+        return self.set_profile(names[(current + step) % len(names)], reason=reason)
 
     def preview(self, payload: str) -> bool:
         """Show an unsaved profile without making it current."""
@@ -326,13 +343,14 @@ class Controller:
 
     # ---------- final pass over every frame (renderer thread) ----------
     def _post_process(self, frame: dict) -> dict:
-        if self._dark:
+        if self._dark or not self.options["lights_on"]:
             return BLACK_FRAME
         low = 0 <= self.status.battery_percent <= LOW_BATTERY
         if self.options["battery_gkeys"] and low and not self.status.battery_charging:
             frame = {**frame, **dict.fromkeys(GKEYS, (255, 0, 0))}
-        if self._idle:
-            frame = {a: tuple(int(v * IDLE_BRIGHTNESS) for v in c) for a, c in frame.items()}
+        level = self.options["brightness"] / 100 * (IDLE_BRIGHTNESS if self._idle else 1)
+        if level < 1:
+            frame = {a: tuple(int(v * level) for v in c) for a, c in frame.items()}
         return frame
 
     def set_locked(self, locked: bool) -> None:
@@ -362,10 +380,17 @@ class Controller:
     def set_option(self, name: str, value) -> bool:
         if not set_option(name, value):
             return False
-        self.options = get_options()
+        self.options = self.status.options = get_options()
         if name == "idle_minutes":
             self.start_idle_watch()
+        self.emit_status()
         return True
+
+    def step_brightness(self, step: int) -> bool:
+        """Change the brightness by some percent, and turn the lights on to show it."""
+        allowed = OPTION_CHOICES["brightness"]
+        level = max(allowed[0], min(allowed[-1], self.options["brightness"] + step))
+        return self.set_option("brightness", level) and self.set_option("lights_on", True)
 
     def start_idle_watch(self) -> None:
         if self._idle_watch is not None:
@@ -573,6 +598,19 @@ class Service(dbus.service.Object):
     @dbus.service.method(BUS_NAME, in_signature="ss", out_signature="b")
     def SetProfile(self, name, transition):
         return self._c.set_profile(str(name), str(transition))
+
+    @dbus.service.method(BUS_NAME, in_signature="ss", out_signature="b")
+    def SwitchProfile(self, name, transition):
+        """Like SetProfile, for other programs: an open editor follows."""
+        return self._c.set_profile(str(name), str(transition), reason="command")
+
+    @dbus.service.method(BUS_NAME, in_signature="i", out_signature="b")
+    def StepProfile(self, step):
+        return self._c.step_profile(int(step))
+
+    @dbus.service.method(BUS_NAME, in_signature="i", out_signature="b")
+    def StepBrightness(self, step):
+        return self._c.step_brightness(int(step))
 
     @dbus.service.method(BUS_NAME, in_signature="s", out_signature="b", sender_keyword="sender")
     def PreviewProfile(self, payload, sender=None):

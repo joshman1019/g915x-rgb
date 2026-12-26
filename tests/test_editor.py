@@ -454,3 +454,16 @@ def test_a_rule_keeps_its_g_keys_when_its_profile_is_deleted(editor):
     editor.rules.remove(0)                      # removed since: stays removed
     editor.undoDelete()
     assert rule_sets() == [("a", "One", "Default"), ("c", "Two", "Default")]
+
+
+def test_options_follow_changes_made_elsewhere(editor):
+    changed = []
+    editor.optionsChanged.connect(lambda: changed.append(editor.options["brightness"]))
+    editor._daemon.status.emit({"options": {**editor.options, "brightness": 40, "unknown": 1}})
+    editor._daemon.status.emit({"options": dict(editor.options)})
+    assert changed == [40] and "unknown" not in editor.options
+
+
+def test_the_editor_follows_a_command(editor):
+    editor._daemon.switched.emit("Two", "command")
+    assert editor.profile["name"] == "Two"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Container
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +17,13 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "lock_profile": "",         # shown while locked when lock_action is "profile"
     "idle_minutes": 0,          # 0 = never dim
     "battery_gkeys": False,
+    "lights_on": True,
+    "brightness": 100,          # percent, on top of what the profile says
 }
-OPTION_CHOICES: dict[str, tuple] = {"lock_action": ("off", "keep", "profile")}
+OPTION_CHOICES: dict[str, Container] = {
+    "lock_action": ("off", "keep", "profile"),
+    "brightness": range(5, 101),
+}
 
 
 def write_json(path: Path, data: Any) -> None:

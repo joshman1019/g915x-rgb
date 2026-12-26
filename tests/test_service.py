@@ -603,3 +603,34 @@ def test_picking_a_window_returns_its_application_and_title():
     replies = []
     daemon.Service.PickWindow(service, lambda *r: replies.append(r), pytest.fail)
     assert replies == [("org.kde.konsole", "app : claude")]
+
+
+def test_brightness_and_the_light_switch_apply_to_every_profile(ctl):
+    c, kb = ctl
+    statuses = []
+    c.on_status = statuses.append
+    assert c.set_option("brightness", 50)
+    assert all_lit(kb, (127, 0, 0))
+    assert statuses[-1]["options"]["brightness"] == 50
+    c.set_profile("Blue")
+    assert all_lit(kb, (0, 0, 127))
+    c.set_option("lights_on", False)
+    assert all_lit(kb, (0, 0, 0))
+    c.step_brightness(-60)                      # shows the change, and never goes dark
+    assert c.options["lights_on"] and c.options["brightness"] == 5
+    assert all_lit(kb, (0, 0, 12))
+    c.step_brightness(500)
+    assert all_lit(kb, (0, 0, 255))
+    assert not c.set_option("brightness", 0) and not c.set_option("brightness", 101)
+
+
+def test_stepping_goes_round_the_profiles(ctl):
+    c, _kb = ctl
+    names = [p.name for p in c._profiles]
+    seen = []
+    c.on_switched = lambda name, reason: seen.append((name, reason))
+    start = names.index("Red")
+    for step in (1, 1, -1):
+        assert c.step_profile(step)
+        start = (start + step) % len(names)
+        assert seen[-1] == (names[start], "command")
