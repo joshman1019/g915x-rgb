@@ -2,7 +2,7 @@
 
 Provides:
 
-* :class:`AutoSwitchRules` — file-backed list of (matcher → profile) rules,
+* :class:`AutoSwitchRules` — file-backed list of (matcher → profile and G keys) rules,
   evaluated top-to-bottom for each active-window event.
 * :class:`KWinSource` — installs a small KWin JS script that reports
   active-window changes to the daemon over D-Bus.
@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import CONFIG_DIR, write_json
+from .gkey_actions import DEFAULT_SET
 
 logger = logging.getLogger("g915x.auto_switch")
 
@@ -40,10 +41,11 @@ class Rule:
     both must match (when present) for the rule to apply.
     """
 
-    profile: str
+    profile: str                        # "" leaves the lighting unchanged
     class_regex: str | None = None
     title_contains: str | None = None
     transition: str | None = None       # overrides the default transition
+    gkeys: str = DEFAULT_SET            # the G-key set to use, or NO_SET
 
     def matches(self, win_class: str, title: str) -> bool:
         if self.class_regex is not None:
@@ -62,15 +64,18 @@ class Rule:
             d["title_contains"] = self.title_contains
         if self.transition is not None:
             d["transition"] = self.transition
+        if self.gkeys != DEFAULT_SET:
+            d["gkeys"] = self.gkeys
         return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Rule":
         return cls(
-            profile=d["profile"],
+            profile=d.get("profile") or "",
             class_regex=d.get("class_regex"),
             title_contains=d.get("title_contains"),
             transition=d.get("transition"),
+            gkeys=d.get("gkeys", DEFAULT_SET),
         )
 
 
@@ -88,6 +93,7 @@ class AutoSwitchRules:
     transition: str = DEFAULT_TRANSITION
     rules: list[Rule] = field(default_factory=list)
     fallback: str | None = None         # profile for windows no rule matches
+    fallback_transition: str = DEFAULT_TRANSITION
 
     def match(self, win_class: str, title: str) -> Rule | None:
         for rule in self.rules:
@@ -110,14 +116,27 @@ class AutoSwitchRules:
         return bool(used) or is_fallback
 
     def remove_profiles(self, names: set[str]) -> bool:
-        """Drop the rules and fallback for these profiles; whether there were any."""
-        kept = [r for r in self.rules if r.profile not in names]
+        """Drop the rules and fallback for these profiles; whether there were any.
+
+        A rule that also chooses a G-key set stays, for its G keys alone.
+        """
+        used = [r for r in self.rules if r.profile in names]
         is_fallback = self.fallback in names
-        changed = len(kept) < len(self.rules) or is_fallback
-        self.rules = kept
+        changed = bool(used) or is_fallback
+        self.rules = [r for r in self.rules
+                      if r.profile not in names or r.gkeys != DEFAULT_SET]
+        for rule in used:
+            rule.profile = ""
         if is_fallback:
             self.fallback = None
         return changed
+
+    def replace_set(self, old: str, new: str) -> bool:
+        """Use another G-key set in place of one renamed or removed; whether any rule did."""
+        used = [r for r in self.rules if r.gkeys == old]
+        for rule in used:
+            rule.gkeys = new
+        return bool(used)
 
     def to_dict(self) -> dict:
         return {
@@ -125,6 +144,7 @@ class AutoSwitchRules:
             "transition": self.transition,
             "rules": [r.to_dict() for r in self.rules],
             "fallback": self.fallback,
+            "fallback_transition": self.fallback_transition,
         }
 
     @classmethod
@@ -135,11 +155,13 @@ class AutoSwitchRules:
                 and rules[-1].class_regex in CATCH_ALL:
             # Older files ended with a catch-all rule instead.
             fallback = rules.pop().profile
+        transition = d.get("transition", DEFAULT_TRANSITION)
         return cls(
             enabled=bool(d.get("enabled", False)),
-            transition=d.get("transition", DEFAULT_TRANSITION),
+            transition=transition,
             rules=rules,
             fallback=fallback,
+            fallback_transition=d.get("fallback_transition", transition),
         )
 
     def save(self) -> None:

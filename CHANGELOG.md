@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- G-key sets: an app rule can choose what the G keys do in an application, or
+  turn them off there. Sets are made on the G keys page.
+- An app rule can leave the lighting unchanged and only choose the G keys.
+- The transition for windows that no rule matches can be chosen. It was always
+  a fade.
+- **Pick a window** also shows the title of the window, to help write a rule
+  that matches titles.
+
 ## 0.5.0 (2026-12-24)
 
 ### Added

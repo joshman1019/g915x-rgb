@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from g915x_rgb import login_service, setup  # noqa: E402
 from g915x_rgb.app import load_interface  # noqa: E402
+from g915x_rgb.auto_switch import AutoSwitchRules  # noqa: E402
 from g915x_rgb.keyboard_layout import G915X_KEYS  # noqa: E402
 
 PAGES = ("colors", "effects", "typing", "gkeys", "rules", "device")
@@ -87,15 +88,15 @@ def test_a_rule_edits_in_place_and_never_goes_empty(interface, editor):
 
     def finish(field, text):
         """Type into a field of the rule and leave it; what it shows then."""
-        item = f"rules.itemAt(0).children[0].children[{field}]"     # after two labels
+        item = f"rules.itemAt(0).children[{field}].children[1]"     # after its label
         evaluate(page, f"{item}.text = '{text}'")
         evaluate(page, f"{item}.editingFinished()")
         return evaluate(page, f"{item}.text")
 
-    assert finish(2, "") == "konsole"           # nothing else to match: refused
-    assert finish(3, "vim") == "vim"
-    assert finish(2, "") == ""
-    assert finish(3, "") == "vim"
+    assert finish(0, "") == "konsole"           # nothing else to match: refused
+    assert finish(1, "vim") == "vim"
+    assert finish(0, "") == ""
+    assert finish(1, "") == "vim"
     assert evaluate(page, "rules.itemAt(0)") == row
     assert warnings == []
 
@@ -225,4 +226,63 @@ def test_the_setup_window_offers_what_is_missing(interface, editor, monkeypatch)
     editor.setup.refresh()
     assert not turn_on.property("visible") and not allow.property("visible")
     evaluate(window, "setupDialog.close()")
+    assert warnings == []
+
+
+def test_a_new_set_can_be_chosen_in_a_rule(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("gkeys"))
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+    evaluate(page, "addDialog.open()")
+    evaluate(page, "addDialog.named('Shell')")
+    evaluate(page, "addDialog.close()")
+    editor.rules.add("konsole", "", "Two", "Shell")
+    window.setProperty("page", PAGES.index("rules"))
+    QTest.qWait(50)
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+
+    def shown():
+        """What the profile and G keys fields of the rule say."""
+        return [evaluate(page, f"rules.itemAt(0).children[{field}].children[1].displayText")
+                for field in (2, 3)]
+    assert shown() == ["Two", "Shell"]
+    editor.rules.update(0, "profile", "")
+    editor.rules.update(0, "gkeys", "")
+    assert shown() == ["Unchanged", "Disabled"]
+    editor.rules.update(0, "gkeys", "Shell")
+    editor.gkeys.deleteSet()
+    assert shown() == ["Unchanged", "Default"]
+    assert warnings == []
+
+
+def test_transitions_are_chosen_with_the_keyboard(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("rules"))
+    editor.rules.add("konsole", "", "Two")
+    QTest.qWait(50)
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+    evaluate(page, "rules.itemAt(0).children[4].children[1].forceActiveFocus()")
+    QTest.keyClick(window, Qt.Key_Down)
+    saved = AutoSwitchRules.load()
+    assert (saved.rules[0].transition, saved.fallback_transition) == ("horizontal_wipe", "fade")
+    editor.rules.setFallbackTransition("iris")
+    saved = AutoSwitchRules.load()
+    assert (saved.rules[0].transition, saved.fallback_transition) == ("horizontal_wipe", "iris")
+    assert warnings == []
+
+
+def test_a_picked_window_shows_its_title(interface, editor):
+    window, warnings = interface
+    window.setProperty("page", PAGES.index("rules"))
+    page = evaluate(window, "scroll.contentChildren[0].item.children[0]")
+    editor.rules.windowPicked.emit("org.kde.konsole", "<b>app</b> : claude")
+    QTest.qWait(50)
+    assert evaluate(page, "pattern.text") == r"^org\.kde\.konsole$"
+    assert evaluate(page, "title.text") == ""       # the person chooses the part to match
+    assert evaluate(page, "pickedTitle.visible")
+    assert evaluate(page, "pickedTitle.text") == "<b>app</b> : claude"
+    assert evaluate(page, "pickedTitle.textFormat === Text.PlainText")
+    evaluate(page, "add.clicked()")
+    QTest.qWait(50)
+    assert not evaluate(page, "pickedTitle.visible")
     assert warnings == []

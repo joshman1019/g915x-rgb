@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -379,10 +380,10 @@ def test_gkeys_press_keys_and_type_text(typing_ctl):
 def test_assigning_a_typing_action_asks_for_permission(typing_ctl, home):
     from g915x_rgb import gkey_actions
     c, vk = typing_ctl
-    gkey_actions.save_gkey_actions({0xB4: {"type": "switch_profile", "target": "Blue"}})
+    gkey_actions.save_gkey_sets({"Default": {0xB4: {"type": "switch_profile", "target": "Blue"}}})
     c.reload_gkey_actions()
     assert vk.prepared == 0
-    gkey_actions.save_gkey_actions({0xB4: {"type": "text", "text": "hi"}})
+    gkey_actions.save_gkey_sets({"Default": {0xB4: {"type": "text", "text": "hi"}}})
     c.reload_gkey_actions()
     assert vk.prepared == 1
 
@@ -528,3 +529,77 @@ def test_portal_token_is_remembered(home):
     assert config.get_portal_token() == ""
     config.set_portal_token("abc")
     assert config.get_portal_token() == "abc"
+
+
+def test_rules_choose_the_g_keys(typing_ctl):
+    from g915x_rgb import gkey_actions
+    c, vk = typing_ctl
+    blue, red = ({0xB4: {"type": "switch_profile", "target": t}} for t in ("Blue", "Red"))
+    gkey_actions.save_gkey_sets({"Default": red, "Shell": blue})
+    c.rules = daemon.AutoSwitchRules.from_dict({"enabled": True, "rules": [
+        {"class_regex": "konsole", "gkeys": "Shell"},
+        {"class_regex": "game", "gkeys": ""},
+        {"class_regex": "gone", "gkeys": "Deleted"},
+        {"class_regex": "steam", "profile": "Blue"}]})
+    c.reload_gkey_actions()
+
+    c.window_changed("steam", "")
+    assert c.status.current_profile == "Blue" and c._gkey_actions == red
+    c.window_changed("game", "")
+    assert c.status.current_profile == "Blue" and c._gkey_actions == {}     # lighting kept
+    c._key_pressed(0xB4)
+    assert c.status.current_profile == "Blue"
+    c.window_changed(daemon.APP_ID, "")                                     # the editor
+    c.reload_gkey_actions()
+    assert c._gkey_actions == {}
+    c.window_changed("firefox", "")
+    assert c.status.current_profile == "Red" and c._gkey_actions == red
+    c.window_changed("konsole", "")
+    c._key_pressed(0xB4)
+    assert c.status.current_profile == "Blue"
+    c.window_changed("gone", "")
+    assert c._gkey_actions == red
+    c.window_changed("konsole", "")
+    c.reload_rules()                                                        # none saved
+    assert c._gkey_actions == red
+    assert vk.prepared == 0
+
+
+def test_older_rules_use_the_default_g_keys():
+    old = {"enabled": True, "rules": [{"profile": "Blue", "class_regex": "konsole"}]}
+    rules = daemon.AutoSwitchRules.from_dict(old)
+    assert rules.rules[0].gkeys == "Default"
+    assert rules.to_dict()["rules"] == old["rules"]
+
+
+def test_each_switch_uses_its_own_transition(ctl, monkeypatch):
+    c, _ = ctl
+    shown = []
+    monkeypatch.setattr(c, "_show", lambda _profile, transition="": shown.append(transition))
+    c.rules = daemon.AutoSwitchRules.from_dict({
+        "enabled": True, "fallback": "Red", "fallback_transition": "iris",
+        "rules": [{"profile": "Blue", "class_regex": "konsole", "transition": "burn"}]})
+    c.window_changed("konsole", "")
+    c.window_changed("firefox", "")
+    assert shown == ["burn", "iris"]
+    c.rules.fallback = None                     # back to the chosen profile
+    c.window_changed("konsole", "")
+    c.window_changed("firefox", "")
+    assert shown[2:] == ["burn", "iris"]
+
+
+def test_older_files_keep_their_transition_when_no_rule_matches():
+    rules = daemon.AutoSwitchRules.from_dict({"transition": "dissolve", "fallback": "Red"})
+    assert rules.fallback_transition == "dissolve"
+    assert daemon.AutoSwitchRules.from_dict(rules.to_dict()) == rules
+
+
+def test_picking_a_window_returns_its_application_and_title():
+    class KWin:
+        def queryWindowInfo(self, *, reply_handler, **_kw):
+            reply_handler({"resourceClass": "org.kde.konsole", "caption": "app : claude"})
+
+    service = SimpleNamespace(_bus=SimpleNamespace(get_object=lambda *_: KWin()))
+    replies = []
+    daemon.Service.PickWindow(service, lambda *r: replies.append(r), pytest.fail)
+    assert replies == [("org.kde.konsole", "app : claude")]

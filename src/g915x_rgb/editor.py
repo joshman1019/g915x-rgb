@@ -15,7 +15,7 @@ from .history import History
 from .keyboard_layout import ALL_ADDRESSES, G915X_KEYS, KEY_BY_ADDRESS, KEY_GROUPS, neighbor
 from .login_service import LoginService
 from .profile import (
-    Profile, create_default_profile, duplicate_profile, load_all_profiles_with_errors,
+    Profile, create_default_profile, duplicate_profile, free_name, load_all_profiles_with_errors,
     save_order, _parse_hex,
 )
 from .rules_editor import RulesEditor
@@ -64,6 +64,7 @@ class Editor(QObject):
 
         self._gkeys = GKeysEditor(self._daemon, lambda: {p.name for p in self._profiles}, self)
         self._rules = RulesEditor(self._daemon, self)
+        self._gkeys.setReplaced.connect(self._rules.replace_set)
         self._login = LoginService(self)
         self._login.started.connect(self._daemon.refresh)
 
@@ -177,11 +178,7 @@ class Editor(QObject):
         self._refresh()
 
     def _free_name(self, name: str, ignore: Profile | None = None) -> str:
-        used = {p.name.lower() for p in self._profiles if p is not ignore}
-        candidate, n = name, 2
-        while candidate.lower() in used:
-            candidate, n = f"{name} {n}", n + 1
-        return candidate
+        return free_name(name, (p.name for p in self._profiles if p is not ignore))
 
     def _insert(self, index: int, p: Profile) -> None:
         self._profiles.insert(index, p)
@@ -234,7 +231,8 @@ class Editor(QObject):
         """What deleting the selected profile would also change."""
         names = self._names(self._p)
         return {
-            "rules": self._rules.patterns_for(names),
+            "rules": self._rules.patterns_for(names, with_gkeys=False),
+            "gkeyRules": self._rules.patterns_for(names, with_gkeys=True),
             "gkeys": self._gkeys.keys_for(names),
             "fallback": self._rules.fallback in names,
             "lock": (self._options["lock_action"] == "profile"

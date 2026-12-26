@@ -1,4 +1,4 @@
-"""Shared G-key actions and persistence."""
+"""G-key actions, their sets and persistence."""
 
 from __future__ import annotations
 
@@ -8,6 +8,11 @@ from .config import CONFIG_DIR, write_json
 
 GKEYS_PATH = CONFIG_DIR / "gkeys.json"
 GKEY_ADDRESSES = range(0xB4, 0xBD)
+
+# Named sets of actions by G key; app rules choose one, or NO_SET to turn the keys off.
+GKeySets = dict[str, dict[int, dict]]
+DEFAULT_SET = "Default"
+NO_SET = ""
 
 # Each action type, and the field that holds its value.
 ACTION_FIELDS = {"switch_profile": "target", "keys": "keys", "text": "text"}
@@ -38,43 +43,34 @@ def _valid_action(action: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def load_gkey_actions() -> dict[int, dict]:
-    """Load actions from the shared Default set."""
+def load_gkey_sets() -> GKeySets:
+    """Load every set of actions, the Default set first."""
     try:
         data = json.loads(GKEYS_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        data = None
+    saved = data.get("sets") if isinstance(data, dict) else None
+    saved = saved if isinstance(saved, dict) else {}
+    return {name: _valid_actions(saved.get(name))
+            for name in (DEFAULT_SET, *(n for n in saved if n not in ("", DEFAULT_SET)))}
 
-    sets = data.get("sets") if isinstance(data, dict) else None
-    actions = sets.get("Default") if isinstance(sets, dict) else None
-    if not isinstance(actions, dict):
-        return {}
 
+def _valid_actions(actions: object) -> dict[int, dict]:
     result = {}
-    for address, action in actions.items():
+    for address, action in actions.items() if isinstance(actions, dict) else ():
         try:
             address = int(address)
         except (TypeError, ValueError):
             continue
-
         if address in GKEY_ADDRESSES and _valid_action(action):
             result[address] = dict(action)
-
     return result
 
 
-def save_gkey_actions(actions: dict[int, dict]) -> None:
-    """Save shared actions in the Default set."""
-    data = {
-        "sets": {
-            "Default": {
-                str(address): dict(action)
-                for address, action in actions.items()
-                if address in GKEY_ADDRESSES and _valid_action(action)
-            }
-        }
-    }
-    write_json(GKEYS_PATH, data)
+def save_gkey_sets(sets: GKeySets) -> None:
+    write_json(GKEYS_PATH, {"sets": {
+        name: {str(address): action for address, action in _valid_actions(actions).items()}
+        for name, actions in sets.items()}})
 
 
 def rename_profile_target(actions: dict[int, dict], old: str, new: str) -> bool:

@@ -19,7 +19,7 @@ class DaemonProxy(QObject):
 
     status = Signal(dict)
     switched = Signal(str, str)
-    windowPicked = Signal(str)
+    windowPicked = Signal(str, str)    # application, title
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -91,7 +91,8 @@ class DaemonProxy(QObject):
     def pick_window(self) -> None:
         def done(reply) -> None:
             if reply and reply[0]:
-                self.windowPicked.emit(str(reply[0]))
+                # A service from before an update sends no title.
+                self.windowPicked.emit(str(reply[0]), str(reply[1]) if len(reply) > 1 else "")
         # The service asks KWin: PySide6 cannot unpack KWin's a{sv} reply.
         # Waits for the person to click a window.
         self._call("PickWindow", done=done, timeout=120_000)

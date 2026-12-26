@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -256,6 +257,15 @@ def save_order(names: list[str]) -> None:
 def load_all_profiles() -> list[Profile]:
     """Convenience wrapper for callers that don't care about errors."""
     return load_all_profiles_with_errors().profiles
+
+
+def free_name(name: str, used: Iterable[str]) -> str:
+    """The name, with a number if it is already used in any capitalization."""
+    taken = {u.lower() for u in used}
+    candidate, n = name, 2
+    while candidate.lower() in taken:
+        candidate, n = f"{name} {n}", n + 1
+    return candidate
 
 
 def create_default_profile() -> Profile:

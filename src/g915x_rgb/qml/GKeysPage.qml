@@ -11,6 +11,7 @@ GridLayout {
     required property var editor
     // The G key chosen here or on the keyboard above.
     readonly property var current: editor.gkeys.current
+    readonly property var usedBy: editor.rules.patternsUsing(editor.gkeys.currentSet)
     readonly property var types: [
         { text: qsTr("No action"), value: "" },
         { text: qsTr("Switch profile"), value: "switch_profile" },
@@ -83,6 +84,40 @@ GridLayout {
         Layout.row: root.columns === 1 ? 3 : 2
         Layout.column: 0
         Layout.preferredWidth: 1
+        actions: RowLayout {
+            QQC2.Label { text: qsTr("Set:") }
+            QQC2.ComboBox {
+                objectName: "gkeySets"
+                model: root.editor.gkeys.sets
+                currentIndex: model.indexOf(root.editor.gkeys.currentSet)
+                Accessible.name: qsTr("G-key set")
+                // Taking the focus saves text still being typed, in the set it is for.
+                onPressedChanged: if (pressed) forceActiveFocus()
+                onActivated: root.editor.gkeys.selectSet(currentText)
+            }
+            IconButton { icon.name: "list-add"; text: qsTr("New set"); onClicked: addDialog.open() }
+            IconButton {
+                icon.name: "overflow-menu"
+                text: qsTr("More for this set")
+                enabled: !root.editor.gkeys.isDefaultSet
+                down: pressed || setMenu.visible
+                onClicked: setMenu.popup(this, 0, height)
+                QQC2.Menu {
+                    id: setMenu
+                    QQC2.MenuItem { icon.name: "edit-rename"; text: qsTr("Rename…"); onTriggered: renameDialog.open() }
+                    QQC2.MenuItem { icon.name: "edit-delete"; text: qsTr("Delete…"); onTriggered: deleteDialog.open() }
+                }
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            color: Kirigami.Theme.disabledTextColor
+            text: root.editor.gkeys.isDefaultSet ? qsTr("Used unless an app rule chooses another set.")
+                : root.usedBy.length > 0 ? qsTr("Used by app rules: %1").arg(root.usedBy.join(", "))
+                : qsTr("Not used yet. Choose this set in an app rule.")
+        }
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
@@ -203,5 +238,27 @@ GridLayout {
                 QQC2.Button { id: steps; checkable: true; text: qsTr("Show steps"); icon.name: "help-hint" }
             }
         }
+    }
+
+    NameDialog {
+        id: addDialog
+        title: qsTr("New G-key set")
+        description: qsTr("Set name")
+        onNamed: name => root.editor.gkeys.addSet(name)
+    }
+    NameDialog {
+        id: renameDialog
+        title: qsTr("Rename G-key set")
+        description: qsTr("Set name")
+        initial: root.editor.gkeys.currentSet
+        onNamed: name => root.editor.gkeys.renameSet(name)
+    }
+    Kirigami.PromptDialog {
+        id: deleteDialog
+        title: qsTr("Delete G-key set")
+        subtitle: qsTr("Delete “%1”?").arg(root.editor.gkeys.currentSet)
+            + (root.usedBy.length > 0 ? " " + qsTr("App rules that use it will use the Default set.") : "")
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: root.editor.gkeys.deleteSet()
     }
 }

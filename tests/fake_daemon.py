@@ -6,7 +6,7 @@ from PySide6.QtCore import QObject, Signal
 
 
 class FakeDaemon(QObject):
-    status, switched, windowPicked = Signal(dict), Signal(str, str), Signal(str)
+    status, switched, windowPicked = Signal(dict), Signal(str, str), Signal(str, str)
 
     def __init__(self):
         super().__init__()
